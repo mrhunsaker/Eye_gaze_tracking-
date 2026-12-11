@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Eye Gaze Study — Record Session</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="site">
+  <h1>Eye Gaze Study — Record a Session</h1>
+  <p>Calibrate, then play the stimulus video to the student while the webcam records. Everything stays on this laptop.</p>
+</header>
+<nav class="tabs">
+  <a href="index.html" class="active">1 · Record</a>
+  <a href="analyze.html">2 · Analyze gaze</a>
+  <a href="fusion.html">3 · Stimulus fusion (LLM)</a>
+</nav>
+
+<main>
+  <section class="card" id="setupCard">
+    <h2>1 · Setup</h2>
+    <p class="hint">Load the stimulus video and enable the webcam before starting a session.</p>
+    <div class="row">
+      <label class="field">Student / session label
+        <input type="text" id="sessionName" placeholder="e.g. student01">
+      </label>
+      <label class="field">Stimulus video
+        <input type="file" id="videoFile" accept="video/*">
+      </label>
+      <button id="startCamBtn" class="secondary">Enable webcam</button>
+    </div>
+    <p class="status" id="setupStatus"></p>
+  </section>
+
+  <section class="card">
+    <h2>2 · Calibration &amp; recording</h2>
+    <p class="hint">Starting a session runs a 9-point calibration (student follows each dot), then automatically starts the webcam recording and the video together so both share one clock.</p>
+    <div class="stage" id="stage">
+      <video id="stimVideo" playsinline></video>
+      <div class="dot" id="calDot"></div>
+      <div class="cam-pip"><video id="camPreview" class="mirrored" muted autoplay playsinline></video></div>
+    </div>
+    <p class="status" id="sessionStatus"></p>
+    <div class="row" style="margin-top:10px">
+      <button id="startSessionBtn" disabled>Start calibration</button>
+      <button id="recordPlayBtn" class="secondary" disabled>Record &amp; play video</button>
+      <label class="field" style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="muteVideo"> Mute video audio</label>
+      <button id="stopBtn" class="danger" disabled>Stop now</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>3 · Save session</h2>
+    <p class="hint">Download both files — they are the input for <a href="analyze.html">gaze analysis</a>. Keep them together.</p>
+    <p class="status" id="saveStatus"></p>
+    <div id="downloads"></div>
+  </section>
+</main>
+
+<footer class="site">
+  Webcam video and gaze data never leave this laptop. Only downscaled stimulus frames are sent to the vision LLM, and only when you run step 3 with an API key.
+</footer>
+
+<script src="js/gaze.js" type="module"></script>
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const status = (el, msg, cls) => { el.textContent = msg; el.className = "status" + (cls ? " " + cls : ""); };
+
+const G = window.GazeKit;
+const camVideo = $("camPreview");
+const stimVideo = $("stimVideo");
+const calDot = $("calDot");
+
+let landmarker = null;
+let camStream = null;
+let recorder = null;
+let recChunks = [];
+let recBlob = null;
+let recStartPerf = 0;
+let videoStartPerf = 0;
+let offsetVideoStartAfterRecMs = null;
+let calibrating = false;
+let currentCalPoint = -1;
+let calSamples = [];
+let liveScanRunning = false;
+let liveScanActive = false;
+let sessionCancelled = false;
+let lastCalibration = null;
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+$("startCamBtn").addEventListener("click", async () => {
+  try {
+    status($("setupStatus"), "Loading face landmark model…");
+    if (!landmarker) landmarker = await G.createLandmarker();
+    status($("setupStatus"), "Requesting webcam…");
+    camStream = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 640 }, height: { ideal: 480 } },
+      audio: false,
+    });
+    camVideo.srcObject = camStream;
+    await camVideo.play();
+    status($("setupStatus"), "Webcam ready.", "ok");
+    if ($("videoFile").files.length) $("startSessionBtn").disabled = false;
+  } catch (e) {
+    status($("setupStatus"), "Failed: " + e.message, "err");
+  }
+});
+
+$("videoFile").addEventListener("change", () => {
+  const f = $("videoFile").files[0];
+  if (!f) return;
+  stimVideo.src = URL.createObjectURL(f);
+  stimVideo.load();
+  if (camStream) $("startSessionBtn").disabled = false;
+});
+
+function startLiveFeatureScan() {
+  if (liveScanRunning) return;
+  liveScanRunning = true;
+  liveScanActive = true;
+  let last = -1;
+  const useRVFC = typeof camVideo.requestVideoFrameCallback === "function";
+  function frame() {
+    if (!liveScanActive) { liveScanRunning = false; return; }
+    const ts = Math.max(last + 1, Math.round(performance.now()));
+    last = ts;
+    if (camVideo.readyState >= 2) {
+      try {
+        const res = landmarker.detectForVideo(camVideo, ts);
+        const lm = res && res.faceLandmarks && res.faceLandmarks[0];
+        const f = G.extractFeatures(lm);
+        if (f && currentCalPoint >= 0) calSamples.push({ point: currentCalPoint, ...f });
+      } catch (e) {}
+    }
+    if (useRVFC) camVideo.requestVideoFrameCallback(frame);
+    else requestAnimationFrame(frame);
+  }
+  if (useRVFC) camVideo.requestVideoFrameCallback(frame);
+  else requestAnimationFrame(frame);
+}
+
+async function runCalibration() {
+  calibrating = true;
+  currentCalPoint = -1;
+  calSamples = [];
+  startLiveFeatureScan();
+  stimVideo.style.visibility = "hidden";
+  const points = G.CALIBRATION_POINTS;
+  for (let i = 0; i < points.length; i++) {
+    if (sessionCancelled) { calDot.style.display = "none"; calibrating = false; liveScanActive = false; return null; }
+    currentCalPoint = i;
+    const [x, y] = points[i];
+    calDot.style.left = (x * 100) + "%";
+    calDot.style.top = (y * 100) + "%";
+    calDot.style.display = "block";
+    status($("sessionStatus"), `Calibration point ${i + 1} of ${points.length} — look at the dot`);
+    await sleep(2100);
+  }
+  calDot.style.display = "none";
+  currentCalPoint = -1;
+  calibrating = false;
+  liveScanActive = false;
+
+  const byPoint = points.map((p, i) => {
+    const rows = calSamples.filter((s) => s.point === i);
+    const pick = (k) => G.median(rows.map((r) => r[k]));
+    return rows.length >= 5
+      ? { x: p[0], y: p[1], exR: pick("exR"), eyR: pick("eyR"), exL: pick("exL"), eyL: pick("eyL"), yaw: pick("yaw"), pitch: pick("pitch"), n: rows.length }
+      : null;
+  });
+  const good = byPoint.filter(Boolean);
+  if (good.length < 7) {
+    status($("sessionStatus"), `Calibration weak (only ${good.length}/9 points tracked). Continuing uncalibrated — gaze will be approximate.`, "warn");
+    return null;
+  }
+  const fit = G.fitAffine(good);
+  if (!fit) {
+    status($("sessionStatus"), "Calibration could not be fitted. Continuing uncalibrated.", "warn");
+    return null;
+  }
+  status($("sessionStatus"), `Calibration fitted (mean error ${(fit.residual * 100).toFixed(1)}% of screen).`, "ok");
+  return { method: "affine", points: good, meanResidual: fit.residual };
+}
+
+function startRecording() {
+  const mime = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"]
+    .find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || "";
+  recChunks = [];
+  recorder = new MediaRecorder(camStream, mime ? { mimeType: mime } : undefined);
+  recorder.ondataavailable = (e) => { if (e.data.size) recChunks.push(e.data); };
+  recorder.onstop = onRecordingStopped;
+  recorder.start();
+  recStartPerf = performance.now();
+  return recorder;
+}
+
+function stopSession(cancelled = true) {
+  sessionCancelled = cancelled;
+  liveScanActive = false;
+  calibrating = false;
+  if (recorder && recorder.state !== "inactive") recorder.stop();
+  else if (cancelled) resetUi();
+  stimVideo.pause();
+  $("stopBtn").disabled = true;
+}
+
+function resetUi() {
+  $("startSessionBtn").disabled = !camStream || !$("videoFile").files.length;
+  $("recordPlayBtn").disabled = true;
+  $("stopBtn").disabled = true;
+}
+
+function onRecordingStopped() {
+  recBlob = new Blob(recChunks, { type: recorder.mimeType || "video/webm" });
+  const name = ($("sessionName").value.trim() || "session") + "-" + new Date().toISOString().slice(0, 16).replace(/[:T]/g, "");
+  const session = {
+    schema: 1,
+    app: "eye-gaze-study",
+    label: name,
+    created: new Date().toISOString(),
+    videoName: $("videoFile").files[0] ? $("videoFile").files[0].name : null,
+    videoDurationSec: isFinite(stimVideo.duration) ? stimVideo.duration : null,
+    offsetVideoStartAfterRecMs,
+    calibration: lastCalibration,
+    recorder: { mimeType: recorder.mimeType, trackSettings: camStream.getVideoTracks()[0].getSettings() },
+  };
+  lastCalibration = null;
+  const jsonBlob = new Blob([JSON.stringify(session, null, 2)], { type: "application/json" });
+  const dl = $("downloads");
+  dl.innerHTML = "";
+  const mk = (label, blob, fname) => {
+    const a = document.createElement("a");
+    a.className = "dl";
+    a.textContent = label;
+    a.href = URL.createObjectURL(blob);
+    a.download = fname;
+    dl.appendChild(a);
+  };
+  mk("⬇ " + name + ".webm", recBlob, name + ".webm");
+  mk("⬇ " + name + ".session.json", jsonBlob, name + ".session.json");
+  status($("saveStatus"), "Session saved. Download both files, then run gaze analysis.", "ok");
+  resetUi();
+}
+
+$("startSessionBtn").addEventListener("click", async () => {
+  sessionCancelled = false;
+  lastCalibration = null;
+  recBlob = null;
+  $("downloads").innerHTML = "";
+  status($("saveStatus"), "");
+  $("startSessionBtn").disabled = true;
+  $("stopBtn").disabled = false;
+  const cal = await runCalibration();
+  lastCalibration = cal;
+  if (sessionCancelled) return;
+  status(
+    $("sessionStatus"),
+    cal
+      ? `Calibration fitted (mean error ${(cal.meanResidual * 100).toFixed(1)}% of screen) — click “Record & play video” to start the synchronized session.`
+      : "Calibration weak/absent — gaze will be approximate. Click “Record & play video” to start anyway.",
+    cal ? "ok" : "warn"
+  );
+  $("recordPlayBtn").disabled = false;
+  $("stopBtn").disabled = true;
+});
+
+$("recordPlayBtn").addEventListener("click", async () => {
+  $("recordPlayBtn").disabled = true;
+  $("stopBtn").disabled = false;
+  try {
+    status($("sessionStatus"), "Recording…");
+    const rec = startRecording();
+    await new Promise((resolve) => { rec.onstart = resolve; setTimeout(resolve, 1000); });
+    recStartPerf = performance.now();
+    stimVideo.style.visibility = "visible";
+    stimVideo.muted = $("muteVideo").checked;
+    await stimVideo.play();
+    videoStartPerf = performance.now();
+    offsetVideoStartAfterRecMs = Math.round(videoStartPerf - recStartPerf);
+    status($("sessionStatus"), "Playing video — gaze session in progress.", "ok");
+    stimVideo.addEventListener("ended", () => stopSession(false), { once: true });
+  } catch (e) {
+    status($("sessionStatus"), "Session failed: " + e.message, "err");
+    stopSession(true);
+  }
+});
+
+$("stopBtn").addEventListener("click", () => stopSession(true));
+</script>
+</body>
+</html>
