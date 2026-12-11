@@ -30,12 +30,17 @@
       </label>
       <button id="startCamBtn" class="secondary">Enable webcam</button>
     </div>
+    <div class="row" style="margin-top:10px">
+      <label class="field" style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="calFirst"> Run 9-point calibration first (optional)</label>
+      <label class="field" style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="useScreenCapture"> Also capture the stimulus screen</label>
+      <button id="captureBtn" class="secondary" disabled>Choose tab/window to capture</button>
+    </div>
     <p class="status" id="setupStatus"></p>
   </section>
 
   <section class="card">
-    <h2>2 · Calibration &amp; recording</h2>
-    <p class="hint">Starting a session runs a 9-point calibration (student follows each dot), then automatically starts the webcam recording and the video together so both share one clock.</p>
+    <h2>2 · Recording</h2>
+    <p class="hint">One click starts the webcam recording and the video together on a shared clock. The student's head can move freely — head position is measured and compensated during offline analysis, and calibration is optional (skipping it makes gaze coarse/relative, but attention, away-looks, and left/center/right behavior still work).</p>
     <div class="stage" id="stage">
       <video id="stimVideo" playsinline></video>
       <div class="dot" id="calDot"></div>
@@ -43,7 +48,7 @@
     </div>
     <p class="status" id="sessionStatus"></p>
     <div class="row" style="margin-top:10px">
-      <button id="startSessionBtn" disabled>Start calibration</button>
+      <button id="startSessionBtn" disabled>Calibrate (optional)</button>
       <button id="recordPlayBtn" class="secondary" disabled>Record &amp; play video</button>
       <label class="field" style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="muteVideo"> Mute video audio</label>
       <button id="stopBtn" class="danger" disabled>Stop now</button>
@@ -87,6 +92,11 @@ let liveScanRunning = false;
 let liveScanActive = false;
 let sessionCancelled = false;
 let lastCalibration = null;
+let screenStream = null;
+let screenRecorder = null;
+let screenChunks = [];
+let stimBlob = null;
+let screenStartPerf = 0;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -105,6 +115,27 @@ $("startCamBtn").addEventListener("click", async () => {
     if ($("videoFile").files.length) $("startSessionBtn").disabled = false;
   } catch (e) {
     status($("setupStatus"), "Failed: " + e.message, "err");
+  }
+});
+
+$("useScreenCapture").addEventListener("change", () => {
+  $("captureBtn").disabled = !$("useScreenCapture").checked;
+  if (!$("useScreenCapture").checked && screenStream) {
+    screenStream.getTracks().forEach((t) => t.stop());
+    screenStream = null;
+  }
+});
+
+$("captureBtn").addEventListener("click", async () => {
+  try {
+    screenStream = await navigator.mediaDevices.getDisplayMedia({
+      video: { frameRate: 15 },
+      audio: false,
+    });
+    status($("setupStatus"), "Screen capture armed — it will record when the session starts.", "ok");
+  } catch (e) {
+    screenStream = null;
+    status($("setupStatus"), "Screen capture not enabled: " + e.message, "warn");
   }
 });
 
@@ -201,7 +232,12 @@ function stopSession(cancelled = true) {
   liveScanActive = false;
   calibrating = false;
   if (recorder && recorder.state !== "inactive") recorder.stop();
-  else if (cancelled) resetUi();
+  if (screenRecorder && screenRecorder.state !== "inactive") {
+    screenRecorder.onstop = () => {};
+    screenRecorder.stop();
+  }
+  if (screenStream) screenStream.getTracks().forEach((t) => { if (t.readyState === "live" && !cancelled) t.stop(); });
+  if (cancelled && recorder && recorder.state === "inactive") resetUi();
   stimVideo.pause();
   $("stopBtn").disabled = true;
 }
@@ -214,6 +250,7 @@ function resetUi() {
 
 function onRecordingStopped() {
   recBlob = new Blob(recChunks, { type: recorder.mimeType || "video/webm" });
+  if (screenChunks.length) stimBlob = new Blob(screenChunks, { type: screenRecorder.mimeType || "video/webm" });
   const name = ($("sessionName").value.trim() || "session") + "-" + new Date().toISOString().slice(0, 16).replace(/[:T]/g, "");
   const session = {
     schema: 1,
@@ -223,6 +260,8 @@ function onRecordingStopped() {
     videoName: $("videoFile").files[0] ? $("videoFile").files[0].name : null,
     videoDurationSec: isFinite(stimVideo.duration) ? stimVideo.duration : null,
     offsetVideoStartAfterRecMs,
+    offsetScreenStartAfterRecMs: screenChunks.length ? Math.round(screenStartPerf - recStartPerf) : null,
+    stimulusCaptured: !!stimBlob,
     calibration: lastCalibration,
     recorder: { mimeType: recorder.mimeType, trackSettings: camStream.getVideoTracks()[0].getSettings() },
   };
@@ -240,7 +279,8 @@ function onRecordingStopped() {
   };
   mk("⬇ " + name + ".webm", recBlob, name + ".webm");
   mk("⬇ " + name + ".session.json", jsonBlob, name + ".session.json");
-  status($("saveStatus"), "Session saved. Download both files, then run gaze analysis.", "ok");
+  if (stimBlob) mk("⬇ " + name + ".stimulus.webm", stimBlob, name + ".stimulus.webm");
+  status($("saveStatus"), "Session saved. Download the files, then run gaze analysis.", "ok");
   resetUi();
 }
 
@@ -248,20 +288,25 @@ $("startSessionBtn").addEventListener("click", async () => {
   sessionCancelled = false;
   lastCalibration = null;
   recBlob = null;
+  stimBlob = null;
   $("downloads").innerHTML = "";
   status($("saveStatus"), "");
   $("startSessionBtn").disabled = true;
-  $("stopBtn").disabled = false;
-  const cal = await runCalibration();
-  lastCalibration = cal;
-  if (sessionCancelled) return;
-  status(
-    $("sessionStatus"),
-    cal
-      ? `Calibration fitted (mean error ${(cal.meanResidual * 100).toFixed(1)}% of screen) — click “Record & play video” to start the synchronized session.`
-      : "Calibration weak/absent — gaze will be approximate. Click “Record & play video” to start anyway.",
-    cal ? "ok" : "warn"
-  );
+  if ($("calFirst").checked) {
+    $("stopBtn").disabled = false;
+    const cal = await runCalibration();
+    lastCalibration = cal;
+    if (sessionCancelled) return;
+    status(
+      $("sessionStatus"),
+      cal
+        ? `Calibration fitted (mean error ${(cal.meanResidual * 100).toFixed(1)}% of screen) — click “Record & play video”.`
+        : "Calibration weak/absent — gaze will be coarse. Click “Record & play video” to start anyway.",
+      cal ? "ok" : "warn"
+    );
+  } else {
+    status($("sessionStatus"), "Ready — head movement is fine. Click “Record & play video”.", "ok");
+  }
   $("recordPlayBtn").disabled = false;
   $("stopBtn").disabled = true;
 });
@@ -271,6 +316,15 @@ $("recordPlayBtn").addEventListener("click", async () => {
   $("stopBtn").disabled = false;
   try {
     status($("sessionStatus"), "Recording…");
+    if (screenStream) {
+      const smime = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"]
+        .find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || "";
+      screenChunks = [];
+      screenRecorder = new MediaRecorder(screenStream, smime ? { mimeType: smime } : undefined);
+      screenRecorder.ondataavailable = (e) => { if (e.data.size) screenChunks.push(e.data); };
+      screenRecorder.start();
+      screenStartPerf = performance.now();
+    }
     const rec = startRecording();
     await new Promise((resolve) => { rec.onstart = resolve; setTimeout(resolve, 1000); });
     recStartPerf = performance.now();

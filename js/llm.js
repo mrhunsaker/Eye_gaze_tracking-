@@ -112,6 +112,19 @@ const Llm = {
     return JSON.parse(t.slice(start, end + 1));
   },
 
+  VLM_GAZE_PROMPT: `This is a frame from a webcam recording of a student watching a video on a screen in front of them.
+From the face and eyes judge:
+- "eyes_closed": eyes closed or nearly closed
+- "looking_at_screen": head roughly oriented toward the screen/camera and eyes open
+- "gaze_zone": where the gaze points on the screen in front of them — one of "up-left", "up", "up-right", "left", "center", "right", "down-left", "down", "down-right"; use "away" if the student is clearly looking off-screen; use "center" if unsure
+Answer with ONLY a JSON object: {"eyes_closed": false, "looking_at_screen": true, "gaze_zone": "center", "confidence": 0.5}`,
+
+  ZONE_CENTERS: {
+    "up-left": [1 / 6, 1 / 6], "up": [0.5, 1 / 6], "up-right": [5 / 6, 1 / 6],
+    "left": [1 / 6, 0.5], "center": [0.5, 0.5], "right": [5 / 6, 0.5],
+    "down-left": [1 / 6, 5 / 6], "down": [0.5, 5 / 6], "down-right": [5 / 6, 5 / 6],
+  },
+
   FRAME_PROMPT: `You are analyzing one frame of a video shown to a student, for an eye-tracking stimulus study.
 Identify the distinct, salient visual objects or elements on screen (text blocks count as one element each; UI chrome does not).
 For each object return:
