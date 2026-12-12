@@ -22,7 +22,10 @@
 </div>
 <div class="card">
 <h2>Calibration (optional)</h2>
-<p>The 9-point calibration shows dots at 10%/50%/90% of the presentation area for ~2 s each
+<p>Calibration also runs <b>fullscreen</b> — the screen goes black with the dots, and returns
+to the normal page when it finishes (the webcam preview overlay is hidden during calibration
+so the student does not fixate their own face). The 9-point calibration shows dots at
+10%/50%/90% of the presentation area for ~2 s each
 while the student follows them with their eyes. Per point, the app records median pupil and
 head-pose features; a least-squares affine model then maps the 6 gaze features (per-eye iris
 offsets plus head yaw/pitch) to screen coordinates. The fitted mean error is reported.</p>
@@ -34,12 +37,18 @@ offsets plus head yaw/pitch) to screen coordinates. The fitted mean error is rep
 </div>
 <div class="card">
 <h2>The synchronized start</h2>
-<p>Clicking <b>Record &amp; play video</b> starts the <code>MediaRecorder</code> on the webcam
-stream, waits for its <code>onstart</code>, then plays the stimulus. Both timestamps come
+<p>Clicking <b>Record &amp; play video</b> puts the presentation area <b>fullscreen</b>, starts
+the <code>MediaRecorder</code> on the webcam stream, waits for its <code>onstart</code>, then
+plays the stimulus. The webcam preview overlay is hidden while recording so the student does
+not fixate their own face (press <code>Esc</code> to leave fullscreen at any time — recording
+continues). Both timestamps come
 from the same <code>performance.now()</code> clock and their difference is stored as
 <code>offsetVideoStartAfterRecMs</code> in the session JSON — that offset is what aligns
 gaze samples (recording time) to stimulus time later. The same is done for the optional
-screen capture.</p>
+screen capture. The app also measures where the video sits on screen (fullscreen letterbox
+geometry) and stores it in the session JSON, so the analyzer can remap gaze into exact
+video-frame coordinates for fusion even when the video's aspect ratio differs from the
+screen's.</p>
 <p class="hint">Because playback is started from the click handler, video with sound works;
 there is an explicit <b>Mute video audio</b> checkbox if you prefer silent autoplay
 behavior.</p>

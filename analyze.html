@@ -213,11 +213,29 @@ async function analyzeSession(s, stride, speedThresh) {
   URL.revokeObjectURL(url);
 
   s.samples = interpolateDropouts(samples, 500);
+  applyDisplayGeometry(s, sessionMeta);
   s.allFeatures = samples;
   s.fixations = G.detectFixations(s.samples, speedThresh);
   s.validPct = samples.length ? Math.round((s.samples.length / samples.length) * 100) : 0;
   s.analyzed = true;
   s.engine = "landmarks";
+}
+
+function remapToVideoRect(samples, d) {
+  return samples.map((s) => {
+    const vx = (s.x * d.stageW - d.dispX) / d.dispW;
+    const vy = (s.y * d.stageH - d.dispY) / d.dispH;
+    const inside = vx >= 0 && vx <= 1 && vy >= 0 && vy <= 1;
+    return { t: s.t, x: inside ? vx : s.x, y: inside ? vy : s.y, face: s.face && inside, zone: s.zone };
+  });
+}
+
+function applyDisplayGeometry(s, sessionMeta) {
+  const d = sessionMeta && sessionMeta.display;
+  if (d && d.stageW > 0 && d.dispW > 0 && s.samples.length) {
+    s.samples = remapToVideoRect(s.samples, d);
+    s.remapped = true;
+  }
 }
 
 function interpolateDropouts(raw, maxGapMs) {
@@ -309,6 +327,7 @@ async function vlmAnalyzeSession(s, speedThresh) {
   URL.revokeObjectURL(url);
 
   s.samples = samples.filter((p) => p.x != null).map((p) => ({ t: p.t, x: p.x, y: p.y, face: p.face, zone: p.zone }));
+  applyDisplayGeometry(s, sessionMeta);
   s.fixations = G.detectFixations(s.samples, 0.05, 300);
   s.validPct = samples.length ? Math.round((s.samples.length / samples.length) * 100) : 0;
   s.analyzed = true;
@@ -385,7 +404,8 @@ function showTimeline(s) {
   }
   drawTimeline($("timeline"), s.samples, s.fixations);
   const engineInfo = s.engine === "vlm" ? "vision-LLM attention zones (coarse)" : s.calibrated ? `landmarks, calibrated (affine, ${s.fit.n} points, mean error ${(s.fit.residual * 100).toFixed(1)}%)` : "landmarks, uncalibrated (approximate mapping)";
-  $("timelineStatus").textContent = `${s.label}: ${s.samples.length} gaze samples, ${s.validPct}% valid, ${s.fixations.length} fixations — ${engineInfo}`;
+  const geoInfo = s.remapped ? " · coordinates remapped to the video frame" : "";
+  $("timelineStatus").textContent = `${s.label}: ${s.samples.length} gaze samples, ${s.validPct}% valid, ${s.fixations.length} fixations — ${engineInfo}${geoInfo}`;
   $("exportGazeBtn").disabled = false;
   $("exportFixBtn").disabled = false;
 }

@@ -44,7 +44,7 @@
     <div class="stage" id="stage">
       <video id="stimVideo" playsinline></video>
       <div class="dot" id="calDot"></div>
-      <div class="cam-pip"><video id="camPreview" class="mirrored" muted autoplay playsinline></video></div>
+      <div class="cam-pip" id="camPip"><video id="camPreview" class="mirrored" muted autoplay playsinline></video></div>
     </div>
     <p class="status" id="sessionStatus"></p>
     <div class="row" style="margin-top:10px">
@@ -76,6 +76,7 @@ const G = window.GazeKit;
 const camVideo = $("camPreview");
 const stimVideo = $("stimVideo");
 const calDot = $("calDot");
+const stage = $("stage");
 
 let landmarker = null;
 let camStream = null;
@@ -97,13 +98,67 @@ let screenRecorder = null;
 let screenChunks = [];
 let stimBlob = null;
 let screenStartPerf = 0;
+let displayGeometry = null;
+
+function computeDisplayGeometry() {
+  const rect = stage.getBoundingClientRect();
+  const vw = stimVideo.videoWidth, vh = stimVideo.videoHeight;
+  if (!rect.width || !rect.height || !vw || !vh) return null;
+  const stageAR = rect.width / rect.height;
+  const videoAR = vw / vh;
+  let dispW, dispH;
+  if (videoAR > stageAR) { dispW = rect.width; dispH = rect.width / videoAR; }
+  else { dispH = rect.height; dispW = rect.height * videoAR; }
+  return {
+    stageW: Math.round(rect.width),
+    stageH: Math.round(rect.height),
+    videoW: vw,
+    videoH: vh,
+    dispX: Math.round((rect.width - dispW) / 2),
+    dispY: Math.round((rect.height - dispH) / 2),
+    dispW: Math.round(dispW),
+    dispH: Math.round(dispH),
+  };
+}
+
+function exitFullscreenIfAny() {
+  if (document.fullscreenElement || document.webkitFullscreenElement) {
+    (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+  }
+}
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function describeCameraError(e) {
+  const name = e && e.name ? e.name : "";
+  const msg = e && e.message ? e.message : String(e);
+  if (name === "NotFoundError" || name === "DevicesNotFoundError" || /object can not be found/i.test(msg)) {
+    return "No webcam was found by the browser (" + (name || "NotFoundError") + "). Check: a camera is connected and not disabled (some laptops have a hardware switch or Fn-key lock); no other app (Zoom, Teams, Cheese, browser tab) is using it; on Linux the camera shows up as /dev/video0 (run: ls /dev/video*); if this browser is a Flatpak/Snap install, grant it camera permission in the system app-settings (e.g. Flatseal).";
+  }
+  if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+    return "Camera permission was denied (" + name + "). Allow camera access for this site — click the icon in the address bar or check the browser's site settings — then click Enable webcam again.";
+  }
+  if (name === "NotReadableError" || name === "TrackStartError") {
+    return "The webcam exists but could not be started (" + name + ") — another application is probably using it. Close other camera apps and retry.";
+  }
+  if (name === "OverconstrainedError") {
+    return "The camera does not support the requested settings (" + msg + "). Try a different browser or update it.";
+  }
+  if (name === "SecurityError" || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    return "Camera access is blocked because this page is not in a secure context. Serve the app with: uv run serve.py  (then open http://127.0.0.1:8000) — or host it on HTTPS (GitHub Pages works).";
+  }
+  return "Failed: " + (name ? name + ": " : "") + msg;
+}
 
 $("startCamBtn").addEventListener("click", async () => {
   try {
     status($("setupStatus"), "Loading face landmark model…");
     if (!landmarker) landmarker = await G.createLandmarker();
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      const err = new Error("not a secure context");
+      err.name = "SecurityError";
+      throw err;
+    }
     status($("setupStatus"), "Requesting webcam…");
     camStream = await navigator.mediaDevices.getUserMedia({
       video: { width: { ideal: 640 }, height: { ideal: 480 } },
@@ -114,7 +169,7 @@ $("startCamBtn").addEventListener("click", async () => {
     status($("setupStatus"), "Webcam ready.", "ok");
     if ($("videoFile").files.length) $("startSessionBtn").disabled = false;
   } catch (e) {
-    status($("setupStatus"), "Failed: " + e.message, "err");
+    status($("setupStatus"), describeCameraError(e), "err");
   }
 });
 
@@ -176,43 +231,54 @@ async function runCalibration() {
   calibrating = true;
   currentCalPoint = -1;
   calSamples = [];
-  startLiveFeatureScan();
-  stimVideo.style.visibility = "hidden";
-  const points = G.CALIBRATION_POINTS;
-  for (let i = 0; i < points.length; i++) {
-    if (sessionCancelled) { calDot.style.display = "none"; calibrating = false; liveScanActive = false; return null; }
-    currentCalPoint = i;
-    const [x, y] = points[i];
-    calDot.style.left = (x * 100) + "%";
-    calDot.style.top = (y * 100) + "%";
-    calDot.style.display = "block";
-    status($("sessionStatus"), `Calibration point ${i + 1} of ${points.length} — look at the dot`);
-    await sleep(2100);
-  }
-  calDot.style.display = "none";
-  currentCalPoint = -1;
-  calibrating = false;
-  liveScanActive = false;
+  try {
+    try {
+      if (stage.requestFullscreen) await stage.requestFullscreen();
+      else if (stage.webkitRequestFullscreen) await stage.webkitRequestFullscreen();
+    } catch (e) {
+      status($("sessionStatus"), "Fullscreen unavailable — calibrating windowed.", "warn");
+    }
+    $("camPip").style.display = "none";
+    startLiveFeatureScan();
+    stimVideo.style.visibility = "hidden";
+    const points = G.CALIBRATION_POINTS;
+    for (let i = 0; i < points.length; i++) {
+      if (sessionCancelled) return null;
+      currentCalPoint = i;
+      const [x, y] = points[i];
+      calDot.style.left = (x * 100) + "%";
+      calDot.style.top = (y * 100) + "%";
+      calDot.style.display = "block";
+      status($("sessionStatus"), `Calibration point ${i + 1} of ${points.length} — look at the dot`);
+      await sleep(2100);
+    }
 
-  const byPoint = points.map((p, i) => {
-    const rows = calSamples.filter((s) => s.point === i);
-    const pick = (k) => G.median(rows.map((r) => r[k]));
-    return rows.length >= 5
-      ? { x: p[0], y: p[1], exR: pick("exR"), eyR: pick("eyR"), exL: pick("exL"), eyL: pick("eyL"), yaw: pick("yaw"), pitch: pick("pitch"), n: rows.length }
-      : null;
-  });
-  const good = byPoint.filter(Boolean);
-  if (good.length < 7) {
-    status($("sessionStatus"), `Calibration weak (only ${good.length}/9 points tracked). Continuing uncalibrated — gaze will be approximate.`, "warn");
-    return null;
+    const byPoint = points.map((p, i) => {
+      const rows = calSamples.filter((s) => s.point === i);
+      const pick = (k) => G.median(rows.map((r) => r[k]));
+      return rows.length >= 5
+        ? { x: p[0], y: p[1], exR: pick("exR"), eyR: pick("eyR"), exL: pick("exL"), eyL: pick("eyL"), yaw: pick("yaw"), pitch: pick("pitch"), n: rows.length }
+        : null;
+    });
+    const good = byPoint.filter(Boolean);
+    if (good.length < 7) {
+      status($("sessionStatus"), `Calibration weak (only ${good.length}/9 points tracked). Continuing uncalibrated — gaze will be approximate.`, "warn");
+      return null;
+    }
+    const fit = G.fitAffine(good);
+    if (!fit) {
+      status($("sessionStatus"), "Calibration could not be fitted. Continuing uncalibrated.", "warn");
+      return null;
+    }
+    return { method: "affine", points: good, meanResidual: fit.residual };
+  } finally {
+    calDot.style.display = "none";
+    currentCalPoint = -1;
+    calibrating = false;
+    liveScanActive = false;
+    exitFullscreenIfAny();
+    $("camPip").style.display = "";
   }
-  const fit = G.fitAffine(good);
-  if (!fit) {
-    status($("sessionStatus"), "Calibration could not be fitted. Continuing uncalibrated.", "warn");
-    return null;
-  }
-  status($("sessionStatus"), `Calibration fitted (mean error ${(fit.residual * 100).toFixed(1)}% of screen).`, "ok");
-  return { method: "affine", points: good, meanResidual: fit.residual };
 }
 
 function startRecording() {
@@ -239,6 +305,7 @@ function stopSession(cancelled = true) {
   if (screenStream) screenStream.getTracks().forEach((t) => { if (t.readyState === "live" && !cancelled) t.stop(); });
   if (cancelled && recorder && recorder.state === "inactive") resetUi();
   stimVideo.pause();
+  exitFullscreenIfAny();
   $("stopBtn").disabled = true;
 }
 
@@ -246,6 +313,7 @@ function resetUi() {
   $("startSessionBtn").disabled = !camStream || !$("videoFile").files.length;
   $("recordPlayBtn").disabled = true;
   $("stopBtn").disabled = true;
+  $("camPip").style.display = "";
 }
 
 function onRecordingStopped() {
@@ -262,6 +330,8 @@ function onRecordingStopped() {
     offsetVideoStartAfterRecMs,
     offsetScreenStartAfterRecMs: screenChunks.length ? Math.round(screenStartPerf - recStartPerf) : null,
     stimulusCaptured: !!stimBlob,
+    display: displayGeometry,
+    fullscreenUsed: !!(document.fullscreenElement || document.webkitFullscreenElement) || !!displayGeometry,
     calibration: lastCalibration,
     recorder: { mimeType: recorder.mimeType, trackSettings: camStream.getVideoTracks()[0].getSettings() },
   };
@@ -315,6 +385,14 @@ $("recordPlayBtn").addEventListener("click", async () => {
   $("recordPlayBtn").disabled = true;
   $("stopBtn").disabled = false;
   try {
+    displayGeometry = null;
+    try {
+      if (stage.requestFullscreen) await stage.requestFullscreen();
+      else if (stage.webkitRequestFullscreen) await stage.webkitRequestFullscreen();
+    } catch (e) {
+      status($("sessionStatus"), "Fullscreen unavailable — recording in windowed mode.", "warn");
+    }
+    $("camPip").style.display = "none";
     status($("sessionStatus"), "Recording…");
     if (screenStream) {
       const smime = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"]
@@ -333,7 +411,8 @@ $("recordPlayBtn").addEventListener("click", async () => {
     await stimVideo.play();
     videoStartPerf = performance.now();
     offsetVideoStartAfterRecMs = Math.round(videoStartPerf - recStartPerf);
-    status($("sessionStatus"), "Playing video — gaze session in progress.", "ok");
+    displayGeometry = computeDisplayGeometry();
+    status($("sessionStatus"), "Playing video in fullscreen — gaze session in progress.", "ok");
     stimVideo.addEventListener("ended", () => stopSession(false), { once: true });
   } catch (e) {
     status($("sessionStatus"), "Session failed: " + e.message, "err");

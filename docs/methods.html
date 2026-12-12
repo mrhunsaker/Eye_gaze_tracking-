@@ -30,6 +30,11 @@ rather than treated as noise. The fit reports its mean residual as a fraction of
 size — treat ~5% as good, &gt;10% as coarse. With fewer than 7 usable points the app
 refuses to fit and falls back to an approximate iris-offset mapping, flagged as
 uncalibrated.</p>
+<p>Screen-to-video mapping: sessions record in fullscreen, and the session JSON stores the
+letterbox rectangle of the video on screen. The analyzer remaps all gaze samples from
+screen coordinates into video-frame coordinates, so gaze lands in the same space as the
+bounding boxes the fusion page produces — even when the video's aspect ratio differs from
+the screen's. Samples falling on letterbox bars are treated as not-on-video.</p>
 </div>
 <div class="card">
 <h2>Fixation detection</h2>
