@@ -69,7 +69,7 @@
       <label class="field">Model
         <input type="text" id="vlmModel">
       </label>
-      <label class="field">API key
+      <label class="field">API key <span class="hint">(pasted here, or auto-loaded from a local <code>.env</code>)</span>
         <input type="password" id="vlmKey" placeholder="sk-…">
       </label>
       <label class="field" style="flex-direction:row;align-items:center;gap:6px;margin-top:22px">
@@ -339,8 +339,10 @@ $("vlmProvider").addEventListener("change", () => {
   $("vlmModel").value = Llm.PROVIDERS[$("vlmProvider").value].defaultModel;
   const saved = localStorage.getItem("gaze-llm-" + $("vlmProvider").value);
   if (saved) $("vlmKey").value = saved;
+  Llm.applyEnvPrefill({ provider: $("vlmProvider"), keyInput: $("vlmKey"), modelInput: $("vlmModel"), statusEl: $("runStatus") });
 });
 $("vlmModel").value = Llm.PROVIDERS["openrouter"].defaultModel;
+Llm.applyEnvPrefill({ provider: $("vlmProvider"), keyInput: $("vlmKey"), modelInput: $("vlmModel"), statusEl: $("runStatus") });
 
 $("runBtn").addEventListener("click", async () => {
   const pending = sessions.filter((s) => s.webm && !s.analyzed);

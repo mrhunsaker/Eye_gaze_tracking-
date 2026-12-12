@@ -30,8 +30,20 @@ uv run serve.py            # http://127.0.0.1:8000
 uv run serve.py --open     # also opens the browser
 uv run serve.py 8500       # custom port</code></pre>
 <p class="hint">Without uv: <code>python3 serve.py</code> or
-<code>python3 -m http.server 8000</code> — any static server works. Note the server binds
-to <code>127.0.0.1</code> only: recordings stay on the laptop.</p>
+<code>python3 -m http.server 8000</code> — any static server works (the latter does not read
+<code>.env</code>). Note the server binds to <code>127.0.0.1</code> only: recordings stay on
+the laptop.</p>
+</div>
+<div class="card">
+<h2>API keys via <code>.env</code></h2>
+<pre><code>cp .env.template .env    # then add your key(s)</code></pre>
+<p>Supported keys: <code>OPENROUTER_API_KEY</code>, <code>OPENAI_API_KEY</code>,
+<code>ANTHROPIC_API_KEY</code>, <code>GEMINI_API_KEY</code>, plus optional
+<code>*_MODEL</code> overrides. <code>serve.py</code> reads <code>.env</code> and exposes
+only whitelisted, non-empty values at the same-origin <code>/env.json</code> endpoint — the
+file itself is never served, and <code>.env</code> is gitignored. The app prefills the key
+and model from it; manual entry always takes precedence. On GitHub Pages there is no
+<code>.env</code> — paste keys into the page.</p>
 </div>
 <div class="card">
 <h2>Run from GitHub Pages</h2>

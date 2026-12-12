@@ -52,11 +52,19 @@ serve over `localhost` or HTTPS — GitHub Pages works directly.
 ### Run locally with uv (recommended)
 
 ```bash
+cp .env.template .env      # then add your API key(s)
 uv run serve.py            # http://127.0.0.1:8000 — isolated env, zero dependencies
 uv run serve.py --open     # same, plus opens the browser
 ```
 
-Without uv, any static server works: `python3 serve.py` or `python3 -m http.server 8000`.
+Without uv, any static server works: `python3 serve.py` or `python3 -m http.server 8000`
+(the latter doesn't read `.env`; paste keys into the page instead).
+
+**API keys via `.env`** — copy `.env.template` to `.env`, fill in the provider key(s) and
+optional model overrides, and the app prefills them automatically. `.env` is gitignored and
+stays local; `serve.py` exposes only whitelisted, non-empty values at a same-origin
+`/env.json` endpoint and never serves the file itself. Manual entry in the app always takes
+precedence. On GitHub Pages there is no `.env` — paste keys into the page.
 
 ### Run from GitHub Pages
 
@@ -111,8 +119,10 @@ docs/               Documentation site (published to GitHub Pages)
 ## Privacy & security
 
 - Webcam video, gaze features, and all analysis stay on the laptop. Nothing is uploaded.
+- API keys come from a local `.env` file (gitignored, read only by `uv run serve.py`) or
+  are pasted into the page; either way they are held in the browser only.
 - Fusion sends **only downscaled stimulus frames** — never webcam footage — to the chosen
-  provider, using your API key, stored locally (optionally in `localStorage`).
+  provider.
 - See [SECURITY.md](SECURITY.md) for reporting vulnerabilities and
   [the privacy docs](https://mrhunsaker.github.io/Eye_gaze_tracking-/privacy.html) for the
   full data-flow description.

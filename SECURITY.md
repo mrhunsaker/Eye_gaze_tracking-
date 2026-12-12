@@ -37,9 +37,12 @@ before any public disclosure.
      (vision-LLM analysis engine), never full recordings, and only with the user's own key.
 
   Any other outbound request from the app is a vulnerability.
-- **API keys** are held in page memory and, if the user opts in, `localStorage` on that
-  laptop under `gaze-llm-<provider>`. They are never transmitted anywhere except the chosen
-  provider's API endpoint.
+- **API keys** come from the user (pasted into the page) or from a local `.env` file that
+  only `serve.py` reads and exposes — whitelisted, non-empty values only — at the
+  same-origin `/env.json` endpoint. The `.env` file itself is never served, and `.env` is
+  gitignored. In the browser, keys are held in page memory and, if the user opts in,
+  `localStorage` under `gaze-llm-<provider>`. They are never transmitted anywhere except
+  the chosen provider's API endpoint.
 - **No secrets in the repository.** CI (GitHub Pages deploy) ships static files only.
 
 ## Known limitations (not vulnerabilities, but be aware)
@@ -49,7 +52,10 @@ before any public disclosure.
   running session. Serve from a machine you control; keep the laptop offline if the threat
   model demands it.
 - `localStorage` key storage is readable by anything running in the same origin on the same
-  browser profile. Prefer leaving "Remember key" unchecked on shared laptops.
+  browser profile. Prefer leaving "Remember key" unchecked on shared laptops, and keep keys
+  in `.env` instead — but note `/env.json` exposes those keys to the served page on that
+  origin by design; don't host the app somewhere untrusted and point it at a `.env` with
+  production keys.
 - Recordings exported by the app contain identifiable faces; store and share them per your
   IRB/consent obligations.
 
