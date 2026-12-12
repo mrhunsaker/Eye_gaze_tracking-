@@ -44,7 +44,7 @@
     <div class="stage" id="stage">
       <video id="stimVideo" playsinline></video>
       <div class="dot" id="calDot"></div>
-      <div class="cam-pip"><video id="camPreview" class="mirrored" muted autoplay playsinline></video></div>
+      <div class="cam-pip" id="camPip"><video id="camPreview" class="mirrored" muted autoplay playsinline></video></div>
     </div>
     <p class="status" id="sessionStatus"></p>
     <div class="row" style="margin-top:10px">
@@ -76,6 +76,7 @@ const G = window.GazeKit;
 const camVideo = $("camPreview");
 const stimVideo = $("stimVideo");
 const calDot = $("calDot");
+const stage = $("stage");
 
 let landmarker = null;
 let camStream = null;
@@ -97,6 +98,34 @@ let screenRecorder = null;
 let screenChunks = [];
 let stimBlob = null;
 let screenStartPerf = 0;
+let displayGeometry = null;
+
+function computeDisplayGeometry() {
+  const rect = stage.getBoundingClientRect();
+  const vw = stimVideo.videoWidth, vh = stimVideo.videoHeight;
+  if (!rect.width || !rect.height || !vw || !vh) return null;
+  const stageAR = rect.width / rect.height;
+  const videoAR = vw / vh;
+  let dispW, dispH;
+  if (videoAR > stageAR) { dispW = rect.width; dispH = rect.width / videoAR; }
+  else { dispH = rect.height; dispW = rect.height * videoAR; }
+  return {
+    stageW: Math.round(rect.width),
+    stageH: Math.round(rect.height),
+    videoW: vw,
+    videoH: vh,
+    dispX: Math.round((rect.width - dispW) / 2),
+    dispY: Math.round((rect.height - dispH) / 2),
+    dispW: Math.round(dispW),
+    dispH: Math.round(dispH),
+  };
+}
+
+function exitFullscreenIfAny() {
+  if (document.fullscreenElement || document.webkitFullscreenElement) {
+    (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+  }
+}
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -265,6 +294,7 @@ function stopSession(cancelled = true) {
   if (screenStream) screenStream.getTracks().forEach((t) => { if (t.readyState === "live" && !cancelled) t.stop(); });
   if (cancelled && recorder && recorder.state === "inactive") resetUi();
   stimVideo.pause();
+  exitFullscreenIfAny();
   $("stopBtn").disabled = true;
 }
 
@@ -272,6 +302,7 @@ function resetUi() {
   $("startSessionBtn").disabled = !camStream || !$("videoFile").files.length;
   $("recordPlayBtn").disabled = true;
   $("stopBtn").disabled = true;
+  $("camPip").style.display = "";
 }
 
 function onRecordingStopped() {
@@ -288,6 +319,8 @@ function onRecordingStopped() {
     offsetVideoStartAfterRecMs,
     offsetScreenStartAfterRecMs: screenChunks.length ? Math.round(screenStartPerf - recStartPerf) : null,
     stimulusCaptured: !!stimBlob,
+    display: displayGeometry,
+    fullscreenUsed: !!(document.fullscreenElement || document.webkitFullscreenElement) || !!displayGeometry,
     calibration: lastCalibration,
     recorder: { mimeType: recorder.mimeType, trackSettings: camStream.getVideoTracks()[0].getSettings() },
   };
@@ -341,6 +374,14 @@ $("recordPlayBtn").addEventListener("click", async () => {
   $("recordPlayBtn").disabled = true;
   $("stopBtn").disabled = false;
   try {
+    displayGeometry = null;
+    try {
+      if (stage.requestFullscreen) await stage.requestFullscreen();
+      else if (stage.webkitRequestFullscreen) await stage.webkitRequestFullscreen();
+    } catch (e) {
+      status($("sessionStatus"), "Fullscreen unavailable — recording in windowed mode.", "warn");
+    }
+    $("camPip").style.display = "none";
     status($("sessionStatus"), "Recording…");
     if (screenStream) {
       const smime = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"]
@@ -359,7 +400,8 @@ $("recordPlayBtn").addEventListener("click", async () => {
     await stimVideo.play();
     videoStartPerf = performance.now();
     offsetVideoStartAfterRecMs = Math.round(videoStartPerf - recStartPerf);
-    status($("sessionStatus"), "Playing video — gaze session in progress.", "ok");
+    displayGeometry = computeDisplayGeometry();
+    status($("sessionStatus"), "Playing video in fullscreen — gaze session in progress.", "ok");
     stimVideo.addEventListener("ended", () => stopSession(false), { once: true });
   } catch (e) {
     status($("sessionStatus"), "Session failed: " + e.message, "err");

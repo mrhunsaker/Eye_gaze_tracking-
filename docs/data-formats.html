@@ -21,6 +21,7 @@
 <tr><td><code>offsetVideoStartAfterRecMs</code></td><td>int</td><td>Stimulus start minus recording start on the shared clock. <code>stimulus time = recording time − offset</code>.</td></tr>
 <tr><td><code>offsetScreenStartAfterRecMs</code></td><td>int/null</td><td>Same, for the optional screen capture.</td></tr>
 <tr><td><code>stimulusCaptured</code></td><td>bool</td><td>Whether a <code>.stimulus.webm</code> accompanies the session.</td></tr>
+<tr><td><code>display</code></td><td>object/null</td><td>Where the video sat on screen during the session: <code>{stageW, stageH, videoW, videoH, dispX, dispY, dispW, dispH}</code> in pixels. The analyzer uses it to remap gaze from screen coordinates into video-frame coordinates (handles fullscreen letterboxing). <code>null</code> if it could not be measured.</td></tr>
 <tr><td><code>calibration</code></td><td>object/null</td><td><code>{method:"affine", points:[{x,y,exR,eyR,exL,eyL,yaw,pitch,n}], meanResidual}</code> — x,y are normalized screen coordinates of the calibration dots.</td></tr>
 <tr><td><code>recorder</code></td><td>object</td><td>MIME type and webcam track settings (resolution, frame rate).</td></tr>
 </table>

@@ -34,12 +34,18 @@ offsets plus head yaw/pitch) to screen coordinates. The fitted mean error is rep
 </div>
 <div class="card">
 <h2>The synchronized start</h2>
-<p>Clicking <b>Record &amp; play video</b> starts the <code>MediaRecorder</code> on the webcam
-stream, waits for its <code>onstart</code>, then plays the stimulus. Both timestamps come
+<p>Clicking <b>Record &amp; play video</b> puts the presentation area <b>fullscreen</b>, starts
+the <code>MediaRecorder</code> on the webcam stream, waits for its <code>onstart</code>, then
+plays the stimulus. The webcam preview overlay is hidden while recording so the student does
+not fixate their own face (press <code>Esc</code> to leave fullscreen at any time — recording
+continues). Both timestamps come
 from the same <code>performance.now()</code> clock and their difference is stored as
 <code>offsetVideoStartAfterRecMs</code> in the session JSON — that offset is what aligns
 gaze samples (recording time) to stimulus time later. The same is done for the optional
-screen capture.</p>
+screen capture. The app also measures where the video sits on screen (fullscreen letterbox
+geometry) and stores it in the session JSON, so the analyzer can remap gaze into exact
+video-frame coordinates for fusion even when the video's aspect ratio differs from the
+screen's.</p>
 <p class="hint">Because playback is started from the click handler, video with sound works;
 there is an explicit <b>Mute video audio</b> checkbox if you prefer silent autoplay
 behavior.</p>
