@@ -1,0 +1,19 @@
+# Local secrets
+.env
+
+# Session data (recordings, exports) stay on the laptop
+*.webm
+*.session.json
+fusion-report.json
+stimuli-gaze.csv
+stimulus-timeline-cache.json
+cumulative-heatmap.png
+
+# Python / uv artifacts
+__pycache__/
+.venv/
+uv.lock
+
+# OS / editor
+.DS_Store
+Thumbs.db

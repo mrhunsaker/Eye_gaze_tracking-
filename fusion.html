@@ -50,7 +50,7 @@
       <label class="field">Model
         <input type="text" id="model">
       </label>
-      <label class="field">API key
+      <label class="field">API key <span class="hint">(pasted here, or auto-loaded from a local <code>.env</code> — see <code>.env.template</code>)</span>
         <input type="password" id="apiKey" placeholder="sk-…">
       </label>
       <label class="field" style="flex-direction:row;align-items:center;gap:6px;margin-top:22px">
@@ -120,6 +120,7 @@ function syncModelDefault() {
   modelInput.value = L.PROVIDERS[providerSel.value].defaultModel;
   const saved = localStorage.getItem("gaze-llm-" + providerSel.value);
   if (saved) keyInput.value = saved;
+  L.applyEnvPrefill({ provider: providerSel, keyInput, modelInput, statusEl: $("inputStatus") });
 }
 providerSel.addEventListener("change", syncModelDefault);
 syncModelDefault();

@@ -1,4 +1,28 @@
 const Llm = {
+  _envConfigPromise: null,
+
+  loadEnvConfig() {
+    if (!this._envConfigPromise) {
+      this._envConfigPromise = fetch("env.json", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : {}))
+        .catch(() => ({}));
+    }
+    return this._envConfigPromise;
+  },
+
+  async applyEnvPrefill({ provider, keyInput, modelInput, statusEl }) {
+    const env = await this.loadEnvConfig();
+    const p = provider.value.toUpperCase();
+    const envKey = env[p + "_API_KEY"];
+    const envModel = env[p + "_MODEL"];
+    if (envKey && !keyInput.value) keyInput.value = envKey;
+    if (envModel) modelInput.value = envModel;
+    if (statusEl && (envKey || envModel)) {
+      statusEl.textContent = "Configured from local .env — manual entry still overrides.";
+      statusEl.className = "status ok";
+    }
+  },
+
   PROVIDERS: {
     openrouter: {
       label: "OpenRouter (Kimi)",
