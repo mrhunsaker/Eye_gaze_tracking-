@@ -54,14 +54,25 @@ so no local server is needed. API keys and recordings still live only on the lap
 front of the student.</p>
 </div>
 <div class="card">
+<h2>Generate the stimulus (optional but recommended)</h2>
+<p><code>stim-generate/</code> builds a controlled 5-circle visual-field video together with
+a ground-truth JSON log of every circle's position at <b>0.25 s</b> bins — so fusion needs
+no API key and the screen never has to be recorded.</p>
+<pre><code>uv run --with pygame python stim-generate/generate_stimulus.py   # needs ffmpeg on PATH</code></pre>
+<p>Keep the two outputs together: <code>visual_field_5circles_60s.mp4</code> for playback
+and <code>visual_field_5circles_60s_0p25s.json</code> for fusion. See the
+<a href="fusion.html">fusion guide</a>.</p>
+</div>
+<div class="card">
 <h2>Your first session</h2>
 <ol>
-<li>Open the app (<code>index.html</code> locally, or <code>/app/</code> on Pages).</li>
+<li>Open the app (<code>app/index.html</code> locally, or <code>/app/</code> on Pages).</li>
 <li>Enter a session label, choose the stimulus video, click <b>Enable webcam</b>.</li>
 <li>Leave <b>Run 9-point calibration first</b> unchecked for a movement-tolerant first run.</li>
 <li>Click <b>Record &amp; play video</b>. Recording and playback start together.</li>
 <li>When the video ends, download the <code>.webm</code> and <code>.session.json</code>.</li>
-<li>Go to <code>analyze.html</code>, add those files, run <b>Analyze all sessions</b>.</li>
+<li>Go to <code>app/analyze.html</code>, add those files, run <b>Analyze all sessions</b>.</li>
+<li>Go to <code>app/fusion.html</code>, load the gaze CSV plus the stim-generate JSON, and click <b>Score with ground truth</b> — or run the vision-LLM path for arbitrary videos.</li>
 </ol>
 <div class="note">Calibration is optional. With it you get screen-accurate coordinates;
 without it you still get attention states (on-screen / away / eyes closed), left/center/right

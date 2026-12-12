@@ -44,11 +44,31 @@
 fixation with its mean position and duration.</p>
 </div>
 <div class="card">
+<h2><code>stim-generate</code> ground-truth JSON (read by fusion)</h2>
+<p>Written by <code>stim-generate/generate_stimulus.py</code> next to the stimulus video:</p>
+<table>
+<tr><th>Field</th><th>Meaning</th></tr>
+<tr><td><code>video_file</code>, <code>width</code>, <code>height</code>, <code>fps</code>, <code>duration_s</code></td><td>The video the coordinates describe.</td></tr>
+<tr><td><code>sample_interval_s</code></td><td>Bin size in seconds (0.25 by default). The fusion scorer interpolates between bins, so any bin size works.</td></tr>
+<tr><td><code>circle_colors</code>, <code>circle_radius_px</code></td><td>Object names and the radius (px) used to derive on-object hit testing.</td></tr>
+<tr><td><code>samples[]</code></td><td><code>{time_s, frame, circles:{red:{x,y}, …}}</code> — exact pixel positions per object per bin.</td></tr>
+</table>
+</div>
+<div class="card">
+<h2><code>gaze-object-binding.csv</code> (written by ground-truth fusion)</h2>
+<p><code>tVideoMs, x, y, nearestObject, nearestDistPx, onObject</code> — one row per gaze
+sample: the nearest object at that instant (positions interpolated from the ground-truth
+JSON), pixel distance to it, and a pipe-separated list of every object whose radius
+contains the sample. This binds eye movements directly to known screen positions.</p>
+</div>
+<div class="card">
 <h2><code>fusion-report.json</code> / <code>stimuli-gaze.csv</code> (written by fusion)</h2>
-<p>The JSON contains <code>scores.stimuli</code> (name, interval, bbox, gaze percentage,
-seen/tracked flags), <code>scores.reappearances</code> (onset, gap, latency,
-<code>selectedSameObject</code>, <code>firstLook</code>, distractors), and the underlying
-stimulus timeline. The CSV is the flat per-stimulus view.</p>
+<p>Vision-LLM path: the JSON contains <code>scores.stimuli</code> (name, interval, bbox,
+gaze percentage, seen/tracked flags), <code>scores.reappearances</code> (onset, gap,
+latency, <code>selectedSameObject</code>, <code>firstLook</code>, distractors), and the
+underlying stimulus timeline. Ground-truth path: the JSON contains
+<code>groundTruth: true</code>, the <code>stimulus</code> metadata (bins, radius), per-object
+scores, and the full <code>assignments</code> list. The CSV is the flat per-stimulus view.</p>
 </div>
 <div class="card">
 <h2><code>stimulus-timeline-cache.json</code></h2>
