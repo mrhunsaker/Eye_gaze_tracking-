@@ -1,0 +1,33 @@
+{
+  "video_file": "visual_field_5circles_60s.mp4",
+  "width": 1920,
+  "height": 1080,
+  "fps": 60,
+  "duration_s": 60,
+  "sample_interval_s": 0.5,
+  "circle_colors": ["red", "orange", "yellow", "green", "blue"],
+  "samples": [
+    {
+      "time_s": 0.0,
+      "frame": 0,
+      "circles": {
+        "red": { "x": 28.0, "y": 28.0 },
+        "orange": { "x": 960.0, "y": 540.0 },
+        "yellow": { "x": 1892.0, "y": 28.0 },
+        "green": { "x": 1892.0, "y": 1052.0 },
+        "blue": { "x": 960.0, "y": 540.0 }
+      }
+    },
+    {
+      "time_s": 0.5,
+      "frame": 30,
+      "circles": {
+        "red": { "x": 123.4, "y": 28.0 },
+        "orange": { "x": 1410.2, "y": 28.0 },
+        "yellow": { "x": 1892.0, "y": 310.5 },
+        "green": { "x": 1620.8, "y": 1052.0 },
+        "blue": { "x": 1180.1, "y": 640.3 }
+      }
+    }
+  ]
+}
