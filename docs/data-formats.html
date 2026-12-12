@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Data formats — Eye Gaze Study</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="site"><h1>Eye Gaze Study</h1><p>Every file the app reads and writes</p></header>
+<nav class="tabs"><a href="index.html">Home</a><a href="quickstart.html">Quick start</a><a href="recording.html">Recording</a><a href="analysis.html">Analysis</a><a href="fusion.html">Fusion</a><a href="methods.html">Methods</a><a href="data-formats.html" class=active>Data formats</a><a href="privacy.html">Privacy</a><a href="faq.html">FAQ</a><a class="app" href="app/index.html">Launch app ↗</a></nav>
+<main>
+
+<div class="card">
+<h2><code>&lt;label&gt;.session.json</code> (written by the recorder)</h2>
+<table>
+<tr><th>Field</th><th>Type</th><th>Meaning</th></tr>
+<tr><td><code>schema</code></td><td>int</td><td>Format version (1).</td></tr>
+<tr><td><code>label</code>, <code>created</code></td><td>string</td><td>Session label and ISO timestamp.</td></tr>
+<tr><td><code>videoName</code>, <code>videoDurationSec</code></td><td>string/number</td><td>Stimulus file name and duration.</td></tr>
+<tr><td><code>offsetVideoStartAfterRecMs</code></td><td>int</td><td>Stimulus start minus recording start on the shared clock. <code>stimulus time = recording time − offset</code>.</td></tr>
+<tr><td><code>offsetScreenStartAfterRecMs</code></td><td>int/null</td><td>Same, for the optional screen capture.</td></tr>
+<tr><td><code>stimulusCaptured</code></td><td>bool</td><td>Whether a <code>.stimulus.webm</code> accompanies the session.</td></tr>
+<tr><td><code>calibration</code></td><td>object/null</td><td><code>{method:"affine", points:[{x,y,exR,eyR,exL,eyL,yaw,pitch,n}], meanResidual}</code> — x,y are normalized screen coordinates of the calibration dots.</td></tr>
+<tr><td><code>recorder</code></td><td>object</td><td>MIME type and webcam track settings (resolution, frame rate).</td></tr>
+</table>
+</div>
+<div class="card">
+<h2><code>&lt;label&gt;.gaze.csv</code> (written by the analyzer)</h2>
+<table>
+<tr><th>Column</th><th>Meaning</th></tr>
+<tr><td><code>tRecMs</code></td><td>Time in the webcam recording.</td></tr>
+<tr><td><code>tVideoMs</code></td><td>Time in the stimulus (may be negative before playback starts).</td></tr>
+<tr><td><code>x</code>, <code>y</code></td><td>Normalized gaze position (0 left/top → 1 right/bottom of the presentation area).</td></tr>
+<tr><td><code>face</code></td><td>1 if a face/attention state was available at this sample.</td></tr>
+<tr><td><code>zone</code></td><td>Vision-LLM engine: the classified zone ("left", "center-right", …); empty for landmark sessions.</td></tr>
+<tr><td><code>engine</code></td><td><code>landmarks</code> or <code>vlm</code>.</td></tr>
+</table>
+</div>
+<div class="card">
+<h2><code>&lt;label&gt;.fixations.csv</code></h2>
+<p><code>startRecMs, endRecMs, startVideoMs, endVideoMs, x, y, durMs</code> — one row per
+fixation with its mean position and duration.</p>
+</div>
+<div class="card">
+<h2><code>fusion-report.json</code> / <code>stimuli-gaze.csv</code> (written by fusion)</h2>
+<p>The JSON contains <code>scores.stimuli</code> (name, interval, bbox, gaze percentage,
+seen/tracked flags), <code>scores.reappearances</code> (onset, gap, latency,
+<code>selectedSameObject</code>, <code>firstLook</code>, distractors), and the underlying
+stimulus timeline. The CSV is the flat per-stimulus view.</p>
+</div>
+<div class="card">
+<h2><code>stimulus-timeline-cache.json</code></h2>
+<p>The raw per-frame LLM analyses: <code>[{tMs, analysis:{scene, objects:[{name, bbox:[l,t,w,h] in 0–100 %, moving}]}}]</code>.
+Edit names or boxes here and re-score without API calls.</p>
+</div>
+
+</main>
+<footer class="site">Eye Gaze Study · Apache-2.0 · <a href="https://github.com/mrhunsaker/Eye_gaze_tracking-">source on GitHub</a> · app runs entirely in your browser</footer>
+</body>
+</html>

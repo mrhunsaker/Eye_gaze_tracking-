@@ -1,0 +1,282 @@
+const Llm = {
+  PROVIDERS: {
+    openrouter: {
+      label: "OpenRouter (Kimi)",
+      defaultModel: "moonshotai/kimi-vl-a3b-thinking",
+      async call({ key, model, prompt, imageBase64, mime }) {
+        const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "Authorization": "Bearer " + key },
+          body: JSON.stringify({
+            model,
+            max_tokens: 700,
+            messages: [{
+              role: "user",
+              content: [
+                { type: "text", text: prompt },
+                { type: "image_url", image_url: { url: `data:${mime};base64,${imageBase64}` } },
+              ],
+            }],
+          }),
+        });
+        if (!r.ok) throw new Error(`OpenRouter ${r.status}: ${(await r.text()).slice(0, 300)}`);
+        const j = await r.json();
+        return j.choices[0].message.content;
+      },
+    },
+    openai: {
+      label: "OpenAI (ChatGPT)",
+      defaultModel: "gpt-4o-mini",
+      async call({ key, model, prompt, imageBase64, mime }) {
+        const r = await fetch("https://api.openai.com/v1/chat/completions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "Authorization": "Bearer " + key },
+          body: JSON.stringify({
+            model,
+            max_tokens: 700,
+            messages: [{
+              role: "user",
+              content: [
+                { type: "text", text: prompt },
+                { type: "image_url", image_url: { url: `data:${mime};base64,${imageBase64}` } },
+              ],
+            }],
+          }),
+        });
+        if (!r.ok) throw new Error(`OpenAI ${r.status}: ${(await r.text()).slice(0, 300)}`);
+        const j = await r.json();
+        return j.choices[0].message.content;
+      },
+    },
+    anthropic: {
+      label: "Anthropic (Claude)",
+      defaultModel: "claude-3-5-sonnet-latest",
+      async call({ key, model, prompt, imageBase64, mime }) {
+        const r = await fetch("https://api.anthropic.com/v1/messages", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-api-key": key,
+            "anthropic-version": "2023-06-01",
+            "anthropic-dangerous-direct-browser-access": "true",
+          },
+          body: JSON.stringify({
+            model,
+            max_tokens: 700,
+            messages: [{
+              role: "user",
+              content: [
+                { type: "image", source: { type: "base64", media_type: mime, data: imageBase64 } },
+                { type: "text", text: prompt },
+              ],
+            }],
+          }),
+        });
+        if (!r.ok) throw new Error(`Anthropic ${r.status}: ${(await r.text()).slice(0, 300)}`);
+        const j = await r.json();
+        return j.content.map((c) => c.text || "").join("");
+      },
+    },
+    gemini: {
+      label: "Google (Gemini)",
+      defaultModel: "gemini-2.0-flash",
+      async call({ key, model, prompt, imageBase64, mime }) {
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{
+              parts: [
+                { text: prompt },
+                { inline_data: { mime_type: mime, data: imageBase64 } },
+              ],
+            }],
+            generationConfig: { maxOutputTokens: 700 },
+          }),
+        });
+        if (!r.ok) throw new Error(`Gemini ${r.status}: ${(await r.text()).slice(0, 300)}`);
+        const j = await r.json();
+        const parts = j.candidates?.[0]?.content?.parts || [];
+        return parts.map((p) => p.text || "").join("");
+      },
+    },
+  },
+
+  parseJson(text) {
+    let t = text.trim();
+    const fence = t.match(/```(?:json)?\s*([\s\S]*?)```/);
+    if (fence) t = fence[1];
+    const start = t.indexOf("{");
+    const end = t.lastIndexOf("}");
+    if (start === -1 || end === -1) throw new Error("Model returned no JSON object");
+    return JSON.parse(t.slice(start, end + 1));
+  },
+
+  VLM_GAZE_PROMPT: `This is a frame from a webcam recording of a student watching a video on a screen in front of them.
+From the face and eyes judge:
+- "eyes_closed": eyes closed or nearly closed
+- "looking_at_screen": head roughly oriented toward the screen/camera and eyes open
+- "gaze_zone": where the gaze points on the screen in front of them — one of "up-left", "up", "up-right", "left", "center", "right", "down-left", "down", "down-right"; use "away" if the student is clearly looking off-screen; use "center" if unsure
+Answer with ONLY a JSON object: {"eyes_closed": false, "looking_at_screen": true, "gaze_zone": "center", "confidence": 0.5}`,
+
+  ZONE_CENTERS: {
+    "up-left": [1 / 6, 1 / 6], "up": [0.5, 1 / 6], "up-right": [5 / 6, 1 / 6],
+    "left": [1 / 6, 0.5], "center": [0.5, 0.5], "right": [5 / 6, 0.5],
+    "down-left": [1 / 6, 5 / 6], "down": [0.5, 5 / 6], "down-right": [5 / 6, 5 / 6],
+  },
+
+  FRAME_PROMPT: `You are analyzing one frame of a video shown to a student, for an eye-tracking stimulus study.
+Identify the distinct, salient visual objects or elements on screen (text blocks count as one element each; UI chrome does not).
+For each object return:
+- "name": short stable label (reuse the same label for the same object across frames)
+- "bbox": its bounding box as percent of frame size: [leftPct, topPct, widthPct, heightPct]
+- "moving": whether this object is something that moves/animates in a video like this
+Also return "scene": a one-sentence description.
+Answer with ONLY a JSON object: {"scene": "...", "objects": [{"name": "...", "bbox": [l, t, w, h], "moving": true}]}`,
+
+  buildStimulusTimeline(frameAnalyses, mergeToleranceMs = 1500) {
+    const objects = [];
+    for (const fa of frameAnalyses) {
+      if (!fa.analysis || !Array.isArray(fa.analysis.objects)) continue;
+      for (const o of fa.analysis.objects) {
+        if (!o || !o.name || !Array.isArray(o.bbox) || o.bbox.length < 4) continue;
+        objects.push({
+          name: String(o.name).toLowerCase().trim(),
+          t: fa.tMs,
+          bbox: o.bbox.map((v) => Math.max(0, Math.min(100, v)) / 100),
+          moving: !!o.moving,
+        });
+      }
+    }
+    objects.sort((a, b) => a.t - b.t);
+    const intervals = [];
+    for (const o of objects) {
+      const prev = intervals.find(
+        (iv) => iv.name === o.name && !iv.closed && o.t - iv.endMs <= mergeToleranceMs
+      );
+      if (prev) {
+        prev.endMs = o.t;
+        prev.frames.push(o);
+      } else {
+        intervals.push({ name: o.name, startMs: o.t, endMs: o.t, moving: o.moving, closed: false, frames: [o] });
+      }
+    }
+    for (const iv of intervals) {
+      iv.closed = true;
+      const med = (arr) => arr.sort((a, b) => a - b)[Math.floor(arr.length / 2)];
+      iv.bbox = [
+        med(iv.frames.map((f) => f.bbox[0])),
+        med(iv.frames.map((f) => f.bbox[1])),
+        med(iv.frames.map((f) => f.bbox[2])),
+        med(iv.frames.map((f) => f.bbox[3])),
+      ];
+      delete iv.frames;
+    }
+    intervals.sort((a, b) => a.startMs - b.startMs);
+
+    const reappearances = [];
+    const byName = {};
+    for (const iv of intervals) (byName[iv.name] = byName[iv.name] || []).push(iv);
+    for (const [name, list] of Object.entries(byName)) {
+      for (let k = 1; k < list.length; k++) {
+        const gap = list[k].startMs - list[k - 1].endMs;
+        if (gap >= 3000) {
+          reappearances.push({
+            name,
+            onsetMs: list[k].startMs,
+            gapMs: gap,
+            interval: list[k],
+            distractors: intervals.filter(
+              (iv) => iv !== list[k] && iv.startMs <= list[k].startMs && iv.endMs >= list[k].startMs
+            ).map((iv) => iv.name),
+          });
+        }
+      }
+    }
+    return { intervals, reappearances, sceneByFrame: frameAnalyses };
+  },
+
+  inBbox(x, y, bbox, pad = 0.01) {
+    const [l, t, w, h] = bbox;
+    return x >= l - pad && x <= l + w + pad && y >= t - pad && y <= t + h + pad;
+  },
+
+  scoreStimuli(timeline, gazeSamples, opts = {}) {
+    const gaze = gazeSamples.filter((s) => s.face && s.x != null);
+    const latencyWindowMs = opts.latencyWindowMs || 5000;
+
+    const results = timeline.intervals.map((iv) => {
+      const inWin = gaze.filter((g) => g.t >= iv.startMs && g.t <= iv.endMs);
+      const hits = inWin.filter((g) => Llm.inBbox(g.x, g.y, iv.bbox)).length;
+      const pct = inWin.length ? hits / inWin.length : 0;
+      return {
+        name: iv.name,
+        startMs: iv.startMs,
+        endMs: iv.endMs,
+        durMs: iv.endMs - iv.startMs,
+        bbox: iv.bbox,
+        moving: iv.moving,
+        gazeSamples: inWin.length,
+        gazeOnObjectPct: pct,
+        tracked: iv.moving && pct >= (opts.trackingThreshold || 0.4),
+        seen: inWin.length > 0 && pct > 0.02,
+      };
+    });
+
+    const reappearances = timeline.reappearances.map((ev) => {
+      const target = ev.interval;
+      const after = gaze
+        .filter((g) => g.t >= ev.onsetMs && g.t <= ev.onsetMs + latencyWindowMs)
+        .sort((a, b) => a.t - b.t);
+      let latencyMs = null;
+      for (const g of after) {
+        if (Llm.inBbox(g.x, g.y, target.bbox, 0.02)) { latencyMs = g.t - ev.onsetMs; break; }
+      }
+      let firstLook = null;
+      const present = [{ name: ev.name, bbox: target.bbox }].concat(
+        ev.distractors.map((d) => {
+          const iv = timeline.intervals.find((x) => x.name === d && x.startMs <= ev.onsetMs && x.endMs >= ev.onsetMs);
+          return iv ? { name: d, bbox: iv.bbox } : null;
+        }).filter(Boolean)
+      );
+      for (const g of after) {
+        const hit = present.find((p) => Llm.inBbox(g.x, g.y, p.bbox, 0.02));
+        if (hit) { firstLook = hit.name; break; }
+      }
+      return {
+        name: ev.name,
+        onsetMs: ev.onsetMs,
+        gapMs: ev.gapMs,
+        distractors: ev.distractors,
+        selectedSameObject: latencyMs != null,
+        latencyMs,
+        firstLook,
+      };
+    });
+
+    return { stimuli: results, reappearances };
+  },
+
+  summarize(scores) {
+    const { stimuli, reappearances } = scores;
+    const lines = [];
+    const seen = stimuli.filter((s) => s.seen).length;
+    lines.push(`Stimulus intervals detected: ${stimuli.length} (${seen} received gaze).`);
+    const tracked = stimuli.filter((s) => s.tracked);
+    lines.push(`Moving stimuli tracked (≥40% of gaze on object while visible): ${tracked.length}${tracked.length ? " — " + tracked.map((s) => s.name).join(", ") : ""}.`);
+    lines.push("");
+    lines.push("Re-appearances after a break (recognition / selection):");
+    if (!reappearances.length) {
+      lines.push("  • None detected.");
+    } else {
+      for (const r of reappearances) {
+        const lat = r.latencyMs != null ? (r.latencyMs / 1000).toFixed(1) + "s" : "no look within 5s";
+        const first = r.firstLook ? `first look went to "${r.firstLook}"` : "no object of interest was fixated first";
+        lines.push(`  • "${r.name}" reappeared after ${(r.gapMs / 1000).toFixed(1)}s — same object re-selected: ${r.selectedSameObject ? "YES" : "no"} (latency ${lat}; ${first}).`);
+      }
+    }
+    return lines.join("\n");
+  },
+};
+
+if (typeof window !== "undefined") window.Llm = Llm;

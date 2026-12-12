@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quick start — Eye Gaze Study</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="site"><h1>Eye Gaze Study</h1><p>From clone to first session in about five minutes</p></header>
+<nav class="tabs"><a href="index.html">Home</a><a href="quickstart.html" class=active>Quick start</a><a href="recording.html">Recording</a><a href="analysis.html">Analysis</a><a href="fusion.html">Fusion</a><a href="methods.html">Methods</a><a href="data-formats.html">Data formats</a><a href="privacy.html">Privacy</a><a href="faq.html">FAQ</a><a class="app" href="app/index.html">Launch app ↗</a></nav>
+<main>
+
+<div class="card">
+<h2>Requirements</h2>
+<ul>
+<li>A laptop with a built-in webcam.</li>
+<li>Chrome or Edge (both support the webcam APIs and WebAssembly the app uses).</li>
+<li>A stimulus video file (any format the browser can play).</li>
+</ul>
+</div>
+<div class="card">
+<h2>Run locally with uv (recommended)</h2>
+<p>The app is pure HTML/JS; the only Python in the repository is an optional static server
+that runs under <a href="https://docs.astral.sh/uv/">uv</a> with zero dependencies. uv
+creates an isolated environment automatically — nothing is installed globally.</p>
+<pre><code>git clone https://github.com/mrhunsaker/Eye_gaze_tracking-.git
+cd Eye_gaze_tracking-
+uv run serve.py            # http://127.0.0.1:8000
+uv run serve.py --open     # also opens the browser
+uv run serve.py 8500       # custom port</code></pre>
+<p class="hint">Without uv: <code>python3 serve.py</code> or
+<code>python3 -m http.server 8000</code> — any static server works. Note the server binds
+to <code>127.0.0.1</code> only: recordings stay on the laptop.</p>
+</div>
+<div class="card">
+<h2>Run from GitHub Pages</h2>
+<p>When Pages is enabled on the repository, both the app and this documentation are served
+from <code>https://mrhunsaker.github.io/Eye_gaze_tracking-/</code>. The app lives under
+<code>/app/</code>. HTTPS satisfies the browser's secure-context requirement for the webcam,
+so no local server is needed. API keys and recordings still live only on the laptop in
+front of the student.</p>
+</div>
+<div class="card">
+<h2>Your first session</h2>
+<ol>
+<li>Open the app (<code>index.html</code> locally, or <code>/app/</code> on Pages).</li>
+<li>Enter a session label, choose the stimulus video, click <b>Enable webcam</b>.</li>
+<li>Leave <b>Run 9-point calibration first</b> unchecked for a movement-tolerant first run.</li>
+<li>Click <b>Record &amp; play video</b>. Recording and playback start together.</li>
+<li>When the video ends, download the <code>.webm</code> and <code>.session.json</code>.</li>
+<li>Go to <code>analyze.html</code>, add those files, run <b>Analyze all sessions</b>.</li>
+</ol>
+<div class="note">Calibration is optional. With it you get screen-accurate coordinates;
+without it you still get attention states (on-screen / away / eyes closed), left/center/right
+behavior, and everything downstream that depends on relative position.</div>
+</div>
+
+</main>
+<footer class="site">Eye Gaze Study · Apache-2.0 · <a href="https://github.com/mrhunsaker/Eye_gaze_tracking-">source on GitHub</a> · app runs entirely in your browser</footer>
+</body>
+</html>

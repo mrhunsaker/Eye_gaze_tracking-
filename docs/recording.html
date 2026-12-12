@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recording guide — Eye Gaze Study</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="site"><h1>Eye Gaze Study</h1><p>Synchronized webcam + stimulus capture, with no live trials</p></header>
+<nav class="tabs"><a href="index.html">Home</a><a href="quickstart.html">Quick start</a><a href="recording.html" class=active>Recording</a><a href="analysis.html">Analysis</a><a href="fusion.html">Fusion</a><a href="methods.html">Methods</a><a href="data-formats.html">Data formats</a><a href="privacy.html">Privacy</a><a href="faq.html">FAQ</a><a class="app" href="app/index.html">Launch app ↗</a></nav>
+<main>
+
+<div class="card">
+<h2>Setup</h2>
+<ul>
+<li><b>Session label</b> — becomes the file-name prefix (e.g. <code>student01-20260101T1201.webm</code>).</li>
+<li><b>Stimulus video</b> — any browser-playable file; its duration is stored in the session metadata.</li>
+<li><b>Enable webcam</b> — loads the MediaPipe face-landmarker (used only for live calibration if you opt in) and starts the preview.</li>
+<li><b>Capture the stimulus screen</b> (optional) — uses the browser's screen capture to record the tab/window that plays the video. Strongly recommended when you will run fusion: afterward you score gaze against exactly what the student saw, frame-locked.</li>
+</ul>
+</div>
+<div class="card">
+<h2>Calibration (optional)</h2>
+<p>The 9-point calibration shows dots at 10%/50%/90% of the presentation area for ~2 s each
+while the student follows them with their eyes. Per point, the app records median pupil and
+head-pose features; a least-squares affine model then maps the 6 gaze features (per-eye iris
+offsets plus head yaw/pitch) to screen coordinates. The fitted mean error is reported.</p>
+<ul>
+<li><b>Skip it</b> when students cannot reliably follow dots — gaze becomes coarse/relative, but attention states and left/center/right behavior remain valid.</li>
+<li><b>Use it</b> when you need region-of-interest accuracy (object-level fusion scoring, per-quadrant gap analysis).</li>
+<li>Weak calibrations (&lt;7 usable points) are flagged and the session continues uncalibrated rather than failing.</li>
+</ul>
+</div>
+<div class="card">
+<h2>The synchronized start</h2>
+<p>Clicking <b>Record &amp; play video</b> starts the <code>MediaRecorder</code> on the webcam
+stream, waits for its <code>onstart</code>, then plays the stimulus. Both timestamps come
+from the same <code>performance.now()</code> clock and their difference is stored as
+<code>offsetVideoStartAfterRecMs</code> in the session JSON — that offset is what aligns
+gaze samples (recording time) to stimulus time later. The same is done for the optional
+screen capture.</p>
+<p class="hint">Because playback is started from the click handler, video with sound works;
+there is an explicit <b>Mute video audio</b> checkbox if you prefer silent autoplay
+behavior.</p>
+</div>
+<div class="card">
+<h2>Tips for students who move</h2>
+<ul>
+<li>No head restraint is needed at any point — head pose is measured every frame and is part of the gaze model.</li>
+<li>Brief losses of face detection (turns, occlusions) are interpolated for up to 500 ms during analysis; longer gaps simply count as missing data and are reported.</li>
+<li>If landmark analysis on a very active student still yields low valid-sample percentages, switch to the <a href="analysis.html">vision-LLM engine</a>, which only needs a visible face, not precise landmarks.</li>
+<li>Keep the webcam at eye level and the student roughly centered; extreme off-axis angles degrade both engines.</li>
+</ul>
+</div>
+<div class="card">
+<h2>Outputs</h2>
+<table>
+<tr><th>File</th><th>Contents</th></tr>
+<tr><td><code>&lt;label&gt;.webm</code></td><td>Webcam recording (VP9/VP8 in WebM).</td></tr>
+<tr><td><code>&lt;label&gt;.session.json</code></td><td>Calibration points + fitted residual, clock offsets, recorder settings. See <a href="data-formats.html">data formats</a>.</td></tr>
+<tr><td><code>&lt;label&gt;.stimulus.webm</code></td><td>Screen capture of the stimulus, if enabled.</td></tr>
+</table>
+</div>
+
+</main>
+<footer class="site">Eye Gaze Study · Apache-2.0 · <a href="https://github.com/mrhunsaker/Eye_gaze_tracking-">source on GitHub</a> · app runs entirely in your browser</footer>
+</body>
+</html>

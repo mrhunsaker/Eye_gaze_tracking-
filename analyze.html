@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Eye Gaze Study — Analyze Gaze</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="site">
+  <h1>Eye Gaze Study — Analyze Gaze</h1>
+  <p>Runs entirely on this laptop: face + iris landmarks are extracted from each webcam recording and mapped to screen positions via the session calibration.</p>
+</header>
+<nav class="tabs">
+  <a href="index.html">1 · Record</a>
+  <a href="analyze.html" class="active">2 · Analyze gaze</a>
+  <a href="fusion.html">3 · Stimulus fusion (LLM)</a>
+</nav>
+
+<main>
+  <section class="card">
+    <h2>1 · Load sessions</h2>
+    <p class="hint">Select the <code>.webm</code> recording(s) and matching <code>.session.json</code> file(s) downloaded in step 1. Load multiple sessions to build a cumulative heat map.</p>
+    <div class="row">
+      <label class="field">Session files
+        <input type="file" id="sessionFiles" multiple accept="video/webm,video/*,.json">
+      </label>
+      <button id="addBtn" class="secondary">Add</button>
+    </div>
+    <p class="status" id="loadStatus"></p>
+    <table class="results" id="sessionTable" style="margin-top:10px">
+      <thead>
+        <tr><th>Session</th><th>Recording</th><th>Calibration</th><th></th></tr>
+      </thead>
+      <tbody id="sessionRows"></tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>2 · Run gaze analysis</h2>
+    <p class="hint">Two engines, both run afterward on the recording — the student never needs to hold still. <b>Landmarks</b>: MediaPipe irises/head pose with the session calibration; dropouts up to 500 ms are interpolated, so brief detection losses don't break trials. <b>Vision LLM</b>: head-robust attention zones (9-region screen grid + away/eyes-closed) from the provider below; no calibration needed.</p>
+    <div class="row">
+      <label class="field">Engine
+        <select id="engine">
+          <option value="landmarks" selected>Landmarks (MediaPipe, offline, calibrated)</option>
+          <option value="vlm">Vision LLM (head-robust attention zones)</option>
+        </select>
+      </label>
+      <label class="field" id="strideField">Frame stride (1 = every frame)
+        <input type="number" id="stride" value="1" min="1" max="10">
+      </label>
+      <label class="field" id="vlmIntervalField" style="display:none">VLM sample interval (ms)
+        <input type="number" id="vlmInterval" value="500" min="200" max="5000" step="100">
+      </label>
+      <label class="field">Fixation speed threshold
+        <input type="number" id="speedThresh" value="0.12" step="0.01" min="0.02" max="1">
+      </label>
+      <button id="runBtn">Analyze all sessions</button>
+    </div>
+    <div class="row" id="vlmConfig" style="display:none;margin-top:10px">
+      <label class="field">Provider
+        <select id="vlmProvider">
+          <option value="openrouter" selected>OpenRouter (Kimi)</option>
+          <option value="openai">OpenAI (ChatGPT)</option>
+          <option value="anthropic">Anthropic (Claude)</option>
+          <option value="gemini">Google (Gemini)</option>
+        </select>
+      </label>
+      <label class="field">Model
+        <input type="text" id="vlmModel">
+      </label>
+      <label class="field">API key
+        <input type="password" id="vlmKey" placeholder="sk-…">
+      </label>
+      <label class="field" style="flex-direction:row;align-items:center;gap:6px;margin-top:22px">
+        <input type="checkbox" id="vlmRemember"> Remember key
+      </label>
+    </div>
+    <div class="progress" style="margin-top:12px"><div id="progress"></div></div>
+    <p class="status" id="runStatus"></p>
+  </section>
+
+  <section class="card">
+    <h2>3 · Gaze over time</h2>
+    <p class="hint">Select a session above to view its gaze timeline. Green dots are fixations (size = duration).</p>
+    <canvas id="timeline" class="plot" style="height:280px"></canvas>
+    <p class="status" id="timelineStatus"></p>
+    <div class="row" style="margin-top:8px">
+      <button id="exportGazeBtn" class="secondary" disabled>Export gaze CSV</button>
+      <button id="exportFixBtn" class="secondary" disabled>Export fixations CSV</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>4 · Cumulative heat map &amp; visual field gaps</h2>
+    <p class="hint">Aggregated across all analyzed sessions. Dark regions are screen areas the student(s) rarely or never looked at.</p>
+    <canvas id="heatmap" width="960" height="540" class="plot" style="max-width:960px"></canvas>
+    <div class="summary" id="gapReport" style="margin-top:10px">No sessions analyzed yet.</div>
+    <div class="row" style="margin-top:8px">
+      <button id="exportHeatBtn" class="secondary" disabled>Export heat map PNG</button>
+    </div>
+  </section>
+</main>
+
+<footer class="site">
+  Gaze coordinates are normalized to the presentation area: x from left (0) to right (1), y from top (0) to bottom (1).
+</footer>
+
+<script src="js/gaze.js" type="module"></script>
+<script src="js/plots.js"></script>
+<script src="js/llm.js"></script>
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const G = window.GazeKit;
+const status = (el, msg, cls) => { el.textContent = msg; el.className = "status" + (cls ? " " + cls : ""); };
+
+let landmarker = null;
+const sessions = [];
+let selected = null;
+
+function fixWebmDuration(video) {
+  return new Promise((resolve) => {
+    if (isFinite(video.duration) && video.duration > 0) return resolve();
+    const onSeek = () => {
+      video.removeEventListener("seeked", onSeek);
+      video.currentTime = 0;
+      resolve();
+    };
+    video.addEventListener("seeked", onSeek);
+    video.currentTime = 1e10;
+    setTimeout(() => { video.removeEventListener("seeked", onSeek); resolve(); }, 4000);
+  });
+}
+
+function baseName(fname) {
+  return fname.replace(/\.(webm|mkv|mp4|json)$/i, "").replace(/\.session$/i, "");
+}
+
+$("addBtn").addEventListener("click", () => {
+  const files = [...$("sessionFiles").files];
+  if (!files.length) return status($("loadStatus"), "Choose files first.", "warn");
+  const webms = files.filter((f) => /\.(webm|mkv|mp4)$/i.test(f.name));
+  const jsons = files.filter((f) => /\.json$/i.test(f.name));
+  for (const w of webms) {
+    const key = baseName(w.name);
+    const j = jsons.find((x) => baseName(x.name) === key);
+    sessions.push({ id: "s" + Date.now() + Math.random().toString(36).slice(2, 6), label: key, webm: w, sessionJson: j || null, analyzed: false, samples: [], fixations: [], fit: null });
+  }
+  for (const j of jsons) {
+    const key = baseName(j.name);
+    if (!webms.some((w) => baseName(w.name) === key)) {
+      sessions.push({ id: "s" + Date.now() + Math.random().toString(36).slice(2, 6), label: key, webm: null, sessionJson: j, analyzed: false, samples: [], fixations: [], fit: null });
+    }
+  }
+  $("sessionFiles").value = "";
+  renderSessions();
+  status($("loadStatus"), `${webms.length} recording(s) added. ${jsons.length ? jsons.length + " session metadata file(s) matched." : "No session JSON — gaze will be uncalibrated."}`, "ok");
+});
+
+function renderSessions() {
+  const tb = $("sessionRows");
+  tb.innerHTML = "";
+  for (const s of sessions) {
+    const tr = document.createElement("tr");
+    const cal = s.sessionJson ? '<span class="badge good">calibrated</span>' : '<span class="badge warn">uncalibrated</span>';
+    const stats = s.analyzed
+      ? `<span class="badge ${s.validPct > 60 ? "good" : "warn"}">${s.samples.length} samples · ${s.validPct}% valid · ${s.fixations.length} fixations</span>`
+      : '<span class="badge">pending</span>';
+    tr.innerHTML = `<td>${s.label}</td><td>${s.webm ? s.webm.name : "<i>no video</i>"}</td><td>${cal}</td><td>${stats}</td>`;
+    tr.style.cursor = "pointer";
+    tr.addEventListener("click", () => { selected = s; showTimeline(s); });
+    if (selected === s) tr.style.background = "var(--card-2)";
+    tb.appendChild(tr);
+  }
+}
+
+async function analyzeSession(s, stride, speedThresh) {
+  if (!s.webm) return;
+  const url = URL.createObjectURL(s.webm);
+  const video = document.createElement("video");
+  video.src = url;
+  video.muted = true;
+  video.playsInline = true;
+  await new Promise((r) => video.addEventListener("loadedmetadata", r, { once: true }));
+  await fixWebmDuration(video);
+
+  let sessionMeta = null;
+  if (s.sessionJson) {
+    try { sessionMeta = JSON.parse(await s.sessionJson.text()); } catch (e) { sessionMeta = null; }
+  }
+  s.offsetVideoStartAfterRecMs = sessionMeta && sessionMeta.offsetVideoStartAfterRecMs != null ? sessionMeta.offsetVideoStartAfterRecMs : null;
+
+  let fit = null;
+  let calPoints = sessionMeta && sessionMeta.calibration && sessionMeta.calibration.points;
+  if (calPoints && calPoints.length >= 7) fit = G.fitAffine(calPoints);
+  s.fit = fit;
+  s.calibrated = !!fit;
+
+  const samples = [];
+  await new Promise((resolve) => {
+    G.scanVideo(landmarker, video, { stride }, (ts, res) => {
+      const lm = res && res.faceLandmarks && res.faceLandmarks[0];
+      const f = G.extractFeatures(lm);
+      let x = null, y = null, face = false;
+      if (f) {
+        const p = fit ? fit.toScreen(f) : G.fallbackToScreen(f);
+        if (p) { x = p.x; y = p.y; face = true; }
+      }
+      samples.push({ t: ts, x, y, face, f });
+    }, resolve);
+  });
+  video.pause();
+  URL.revokeObjectURL(url);
+
+  s.samples = interpolateDropouts(samples, 500);
+  s.allFeatures = samples;
+  s.fixations = G.detectFixations(s.samples, speedThresh);
+  s.validPct = samples.length ? Math.round((s.samples.length / samples.length) * 100) : 0;
+  s.analyzed = true;
+  s.engine = "landmarks";
+}
+
+function interpolateDropouts(raw, maxGapMs) {
+  const out = [];
+  let lastValid = null;
+  for (let i = 0; i < raw.length; i++) {
+    const p = raw[i];
+    if (p.x != null) {
+      out.push({ t: p.t, x: p.x, y: p.y, face: true });
+      lastValid = p;
+      continue;
+    }
+    let j = i + 1;
+    while (j < raw.length && raw[j].x == null) j++;
+    if (j < raw.length && lastValid && raw[j].t - lastValid.t <= maxGapMs) {
+      const q = raw[j];
+      const f = (p.t - lastValid.t) / (q.t - lastValid.t);
+      out.push({
+        t: p.t,
+        x: lastValid.x + (q.x - lastValid.x) * f,
+        y: lastValid.y + (q.y - lastValid.y) * f,
+        face: true,
+      });
+    }
+  }
+  return out;
+}
+
+async function vlmAnalyzeSession(s, speedThresh) {
+  const provider = Llm.PROVIDERS[$("vlmProvider").value];
+  const key = $("vlmKey").value.trim();
+  if (!key) throw new Error("Enter an API key for the vision model");
+  if ($("vlmRemember").checked) localStorage.setItem("gaze-llm-" + $("vlmProvider").value, key);
+  const model = $("vlmModel").value.trim() || provider.defaultModel;
+
+  const url = URL.createObjectURL(s.webm);
+  const video = document.createElement("video");
+  video.src = url;
+  video.muted = true;
+  video.playsInline = true;
+  await new Promise((r) => video.addEventListener("loadedmetadata", r, { once: true }));
+  await fixWebmDuration(video);
+
+  let sessionMeta = null;
+  if (s.sessionJson) {
+    try { sessionMeta = JSON.parse(await s.sessionJson.text()); } catch (e) { sessionMeta = null; }
+  }
+  s.offsetVideoStartAfterRecMs = sessionMeta && sessionMeta.offsetVideoStartAfterRecMs != null ? sessionMeta.offsetVideoStartAfterRecMs : null;
+  s.fit = null;
+  s.calibrated = false;
+
+  const W = 384;
+  const H = Math.round((video.videoHeight / video.videoWidth) * W) || 288;
+  const canvas = document.createElement("canvas");
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext("2d");
+
+  let intervalMs = Math.max(200, parseInt($("vlmInterval").value) || 500);
+  const durMs = video.duration * 1000;
+  if (durMs / intervalMs > 300) intervalMs = Math.ceil(durMs / 300);
+
+  const samples = [];
+  for (let t = 0; t < durMs; t += intervalMs) {
+    await seekTo(video, t / 1000);
+    ctx.drawImage(video, 0, 0, W, H);
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.6);
+    let zone = null, x = null, y = null, face = false;
+    try {
+      const text = await provider.call({
+        key, model,
+        prompt: Llm.VLM_GAZE_PROMPT,
+        imageBase64: dataUrl.split(",")[1],
+        mime: "image/jpeg",
+      });
+      const j = Llm.parseJson(text);
+      zone = j.gaze_zone || null;
+      const looking = !!j.looking_at_screen && !j.eyes_closed && zone !== "away" && Llm.ZONE_CENTERS[zone];
+      if (looking) {
+        [x, y] = Llm.ZONE_CENTERS[zone];
+        face = true;
+      }
+    } catch (e) {
+      zone = null;
+    }
+    samples.push({ t, x, y, face, zone });
+    $("progress").style.width = Math.min(100, Math.round((t / durMs) * 100)) + "%";
+  }
+  video.pause();
+  URL.revokeObjectURL(url);
+
+  s.samples = samples.filter((p) => p.x != null).map((p) => ({ t: p.t, x: p.x, y: p.y, face: p.face, zone: p.zone }));
+  s.fixations = G.detectFixations(s.samples, 0.05, 300);
+  s.validPct = samples.length ? Math.round((s.samples.length / samples.length) * 100) : 0;
+  s.analyzed = true;
+  s.engine = "vlm";
+}
+
+function seekTo(video, tSec) {
+  return new Promise((resolve) => {
+    const done = () => { video.removeEventListener("seeked", done); resolve(); };
+    video.addEventListener("seeked", done);
+    video.currentTime = Math.min(tSec, Math.max(0, (video.duration || 0) - 0.05));
+    setTimeout(resolve, 2500);
+  });
+}
+
+$("engine").addEventListener("change", () => {
+  const vlm = $("engine").value === "vlm";
+  $("vlmConfig").style.display = vlm ? "flex" : "none";
+  $("vlmIntervalField").style.display = vlm ? "flex" : "none";
+  $("strideField").style.display = vlm ? "none" : "flex";
+  if (vlm) {
+    const saved = localStorage.getItem("gaze-llm-" + $("vlmProvider").value);
+    if (saved) $("vlmKey").value = saved;
+  }
+});
+
+$("vlmProvider").addEventListener("change", () => {
+  $("vlmModel").value = Llm.PROVIDERS[$("vlmProvider").value].defaultModel;
+  const saved = localStorage.getItem("gaze-llm-" + $("vlmProvider").value);
+  if (saved) $("vlmKey").value = saved;
+});
+$("vlmModel").value = Llm.PROVIDERS["openrouter"].defaultModel;
+
+$("runBtn").addEventListener("click", async () => {
+  const pending = sessions.filter((s) => s.webm && !s.analyzed);
+  if (!pending.length) return status($("runStatus"), "Nothing to analyze — add sessions with recordings first.", "warn");
+  $("runBtn").disabled = true;
+  try {
+    const engine = $("engine").value;
+    if (engine === "landmarks" && !landmarker) {
+      status($("runStatus"), "Loading face landmark model…");
+      landmarker = await G.createLandmarker();
+    }
+    const stride = Math.max(1, parseInt($("stride").value) || 1);
+    const speedThresh = parseFloat($("speedThresh").value) || 0.12;
+    for (let i = 0; i < pending.length; i++) {
+      status($("runStatus"), `Analyzing ${pending[i].label} (${i + 1}/${pending.length})${engine === "vlm" ? " via vision LLM" : ""}…`);
+      if (engine === "vlm") await vlmAnalyzeSession(pending[i], speedThresh);
+      else await analyzeSession(pending[i], stride, speedThresh);
+      $("progress").style.width = Math.round(((i + 1) / pending.length) * 100) + "%";
+      renderSessions();
+    }
+    status($("runStatus"), "Analysis complete.", "ok");
+    renderHeatmap();
+    const first = pending[0];
+    selected = first;
+    showTimeline(first);
+    $("exportHeatBtn").disabled = false;
+  } catch (e) {
+    status($("runStatus"), "Analysis failed: " + e.message, "err");
+  }
+  $("runBtn").disabled = false;
+});
+
+function showTimeline(s) {
+  renderSessions();
+  if (!s || !s.analyzed) {
+    $("timelineStatus").textContent = s ? "Not analyzed yet — run analysis first." : "Select an analyzed session.";
+    $("exportGazeBtn").disabled = true;
+    $("exportFixBtn").disabled = true;
+    return;
+  }
+  drawTimeline($("timeline"), s.samples, s.fixations);
+  const engineInfo = s.engine === "vlm" ? "vision-LLM attention zones (coarse)" : s.calibrated ? `landmarks, calibrated (affine, ${s.fit.n} points, mean error ${(s.fit.residual * 100).toFixed(1)}%)` : "landmarks, uncalibrated (approximate mapping)";
+  $("timelineStatus").textContent = `${s.label}: ${s.samples.length} gaze samples, ${s.validPct}% valid, ${s.fixations.length} fixations — ${engineInfo}`;
+  $("exportGazeBtn").disabled = false;
+  $("exportFixBtn").disabled = false;
+}
+
+function toCsv(rows) {
+  return rows.map((r) => r.map((v) => v == null ? "" : String(v)).join(",")).join("\n");
+}
+
+$("exportGazeBtn").addEventListener("click", () => {
+  if (!selected) return;
+  const rows = [["tRecMs", "tVideoMs", "x", "y", "face", "zone", "engine"]];
+  for (const s of selected.samples) {
+    rows.push([s.t, s.t - (selected.offsetVideoStartAfterRecMs || 0), s.x.toFixed(4), s.y.toFixed(4), s.face ? 1 : 0, s.zone || "", selected.engine || "landmarks"]);
+  }
+  G.download(selected.label + ".gaze.csv", new Blob([toCsv(rows)], { type: "text/csv" }));
+});
+
+$("exportFixBtn").addEventListener("click", () => {
+  if (!selected) return;
+  const rows = [["startRecMs", "endRecMs", "startVideoMs", "endVideoMs", "x", "y", "durMs"]];
+  for (const f of selected.fixations) {
+    rows.push([f.t0, f.t1, f.t0 - (selected.offsetVideoStartAfterRecMs || 0), f.t1 - (selected.offsetVideoStartAfterRecMs || 0), f.x.toFixed(4), f.y.toFixed(4), Math.round(f.dur)]);
+  }
+  G.download(selected.label + ".fixations.csv", new Blob([toCsv(rows)], { type: "text/csv" }));
+});
+
+function renderHeatmap() {
+  const analyzed = sessions.filter((s) => s.analyzed);
+  const grids = analyzed.map((s) =>
+    s.engine === "vlm"
+      ? Heatmap.accumulateZones(Heatmap.newGrid(), s.samples)
+      : Heatmap.accumulate(Heatmap.newGrid(), s.samples)
+  );
+  const res = drawHeatmap($("heatmap"), grids);
+  const n = analyzed.length;
+  const vlmCount = analyzed.filter((s) => s.engine === "vlm").length;
+  const lines = [`Sessions aggregated: ${n}`, `Screen coverage: ${fmtPct(res.coverage)} of grid cells ever fixated (${fmtPct(1 - res.coverage)} never fixated).`];
+  if (vlmCount) {
+    lines.push(`Note: ${vlmCount} vision-LLM session(s) contribute zone-level (3×3) density, so per-cell coverage is coarse for them.`);
+  }
+  if (res.thirds) {
+    const t = res.thirds;
+    lines.push(`Horizontal distribution — left: ${fmtPct(t.left)}, center: ${fmtPct(t.centerCol)}, right: ${fmtPct(t.right)}`);
+    lines.push(`Vertical distribution — top: ${fmtPct(t.top)}, center: ${fmtPct(t.centerRow)}, bottom: ${fmtPct(t.bottom)}`);
+  }
+  if (res.gaps.length) {
+    lines.push("");
+    lines.push("Possible visual field gaps (<2% of gaze):");
+    for (const g of res.gaps) lines.push("  • " + g);
+  } else {
+    lines.push("No strong visual field gaps detected across screen thirds.");
+  }
+  $("gapReport").textContent = lines.join("\n");
+}
+
+$("exportHeatBtn").addEventListener("click", () => {
+  $("heatmap").toBlob((b) => G.download("cumulative-heatmap.png", b));
+});
+</script>
+</body>
+</html>
