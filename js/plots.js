@@ -16,6 +16,21 @@ const Heatmap = {
     return grid;
   },
 
+  accumulateZones(grid, samples) {
+    const colW = this.COLS / 3, rowH = this.ROWS / 3;
+    for (const s of samples) {
+      if (!s.face) continue;
+      const c0 = Math.min(2, Math.max(0, Math.floor(s.x * 3))) * colW;
+      const r0 = Math.min(2, Math.max(0, Math.floor(s.y * 3))) * rowH;
+      for (let r = r0; r < r0 + rowH; r++) {
+        for (let c = c0; c < c0 + colW; c++) {
+          grid[r * this.COLS + c] += 1;
+        }
+      }
+    }
+    return grid;
+  },
+
   blur(grid, passes = 2) {
     const { COLS, ROWS } = this;
     let g = grid;

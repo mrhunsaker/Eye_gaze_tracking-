@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy & security — Eye Gaze Study</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="site"><h1>Eye Gaze Study</h1><p>What stays on the laptop, what leaves, and under whose control</p></header>
+<nav class="tabs"><a href="index.html">Home</a><a href="quickstart.html">Quick start</a><a href="recording.html">Recording</a><a href="analysis.html">Analysis</a><a href="fusion.html">Fusion</a><a href="methods.html">Methods</a><a href="data-formats.html">Data formats</a><a href="privacy.html" class=active>Privacy</a><a href="faq.html">FAQ</a><a class="app" href="app/index.html">Launch app ↗</a></nav>
+<main>
+
+<div class="card">
+<h2>Data flow</h2>
+<table>
+<tr><th>Data</th><th>Where it is processed</th><th>Where it is stored</th></tr>
+<tr><td>Webcam recording</td><td>Browser only</td><td>Memory → file you download</td></tr>
+<tr><td>Gaze features &amp; coordinates</td><td>Browser only</td><td>Session JSON / CSVs you download</td></tr>
+<tr><td>Calibration data</td><td>Browser only</td><td>Session JSON</td></tr>
+<tr><td>Stimulus frames (fusion)</td><td>Downscaled JPEGs sent to your chosen LLM provider</td><td>Provider-side per its policy</td></tr>
+<tr><td>Webcam frames (vision-LLM engine)</td><td>Downscaled JPEGs sent to your chosen LLM provider — <b>includes the student's face</b></td><td>Provider-side per its policy</td></tr>
+<tr><td>API keys</td><td>Browser</td><td>Page memory; optionally <code>localStorage</code> on that laptop</td></tr>
+</table>
+<p class="hint">The landmark engine is fully offline. The vision-LLM analysis engine is the
+only feature that ever sends imagery of the student; fusion sends only stimulus imagery.</p>
+</div>
+<div class="card">
+<h2>Consent and IRB guidance</h2>
+<ul>
+<li>Recordings are identifiable faces — collect, store, and share them per your consent and IRB obligations; the app does not anonymize or encrypt exports.</li>
+<li>If you use the vision-LLM analysis engine, disclose that facial frames are processed by a third-party AI service, and prefer providers with zero-retention agreements where possible.</li>
+<li>Session labels appear in file names — avoid personally identifying labels if files may be shared.</li>
+</ul>
+</div>
+<div class="card">
+<h2>Operational security</h2>
+<ul>
+<li><code>uv run serve.py</code> binds to <code>127.0.0.1</code> only — nothing is reachable from the network.</li>
+<li>GitHub Pages hosting serves over HTTPS but is a public origin: bring your own key, and never host student recordings alongside it.</li>
+<li>Leave "Remember key" unchecked on shared laptops. See <a href="https://github.com/mrhunsaker/Eye_gaze_tracking-/blob/main/SECURITY.md">SECURITY.md</a> for the full security model and how to report vulnerabilities.</li>
+</ul>
+</div>
+
+</main>
+<footer class="site">Eye Gaze Study · Apache-2.0 · <a href="https://github.com/mrhunsaker/Eye_gaze_tracking-">source on GitHub</a> · app runs entirely in your browser</footer>
+</body>
+</html>

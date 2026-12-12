@@ -125,9 +125,27 @@ window.GazeKit = {
     let i = 0;
     let last = -1;
     let stop = false;
+    let finished = false;
+    let lastTime = -1;
+    let lastProgress = performance.now();
     const useRVFC = typeof video.requestVideoFrameCallback === "function";
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      clearInterval(watchdog);
+      onDone();
+    };
+    const watchdog = setInterval(() => {
+      if (stop || finished) { clearInterval(watchdog); return; }
+      if (video.currentTime !== lastTime) {
+        lastTime = video.currentTime;
+        lastProgress = performance.now();
+        return;
+      }
+      if (video.ended || performance.now() - lastProgress > 4000) finish();
+    }, 1000);
     function frame() {
-      if (stop) return;
+      if (stop || finished) return;
       const ts = Math.max(last + 1, Math.round(video.currentTime * 1000));
       last = ts;
       let res = null;
@@ -136,14 +154,14 @@ window.GazeKit = {
       }
       if (i % stride === 0) onFrame(ts, res);
       i++;
-      if (video.ended) { onDone(); return; }
+      if (video.ended) { finish(); return; }
       if (useRVFC) video.requestVideoFrameCallback(frame);
       else requestAnimationFrame(frame);
     }
     video.play();
     if (useRVFC) video.requestVideoFrameCallback(frame);
     else requestAnimationFrame(frame);
-    return () => { stop = true; video.pause(); };
+    return () => { stop = true; clearInterval(watchdog); video.pause(); };
   },
 
   detectFixations(samples, speedThresh = 0.12, minMs = 120) {

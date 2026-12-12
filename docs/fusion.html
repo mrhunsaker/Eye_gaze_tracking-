@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fusion guide — Eye Gaze Study</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="site"><h1>Eye Gaze Study</h1><p>Score gaze against what was on screen, using a vision LLM</p></header>
+<nav class="tabs"><a href="index.html">Home</a><a href="quickstart.html">Quick start</a><a href="recording.html">Recording</a><a href="analysis.html">Analysis</a><a href="fusion.html" class=active>Fusion</a><a href="methods.html">Methods</a><a href="data-formats.html">Data formats</a><a href="privacy.html">Privacy</a><a href="faq.html">FAQ</a><a class="app" href="app/index.html">Launch app ↗</a></nav>
+<main>
+
+<div class="card">
+<h2>Inputs</h2>
+<ul>
+<li><b>Stimulus video</b> — the original file, or better, the captured <code>.stimulus.webm</code> (exactly what the student saw).</li>
+<li><b>Gaze CSV</b> — exported from the analysis page; must contain <code>tVideoMs, x, y</code> (the export includes them).</li>
+<li><b>Cached stimulus timeline</b> (optional) — a previous run's frame analyses, so you can re-score without API calls.</li>
+</ul>
+</div>
+<div class="card">
+<h2>Provider setup</h2>
+<ul>
+<li><b>OpenRouter</b> (default) with Kimi vision (<code>moonshotai/kimi-vl-a3b-thinking</code>), or OpenAI (ChatGPT), Anthropic (Claude), or Google (Gemini) with sensible default models.</li>
+<li>Keys stay in the browser; "Remember key" stores them in <code>localStorage</code> on that laptop only. Leave it unchecked on shared machines.</li>
+<li>Frames are sampled evenly across the video (default 30, max 60), downscaled to 512 px JPEG — small, cheap requests.</li>
+</ul>
+</div>
+<div class="card">
+<h2>What gets scored</h2>
+<ul>
+<li><b>Stimulus intervals</b> — consecutive frames naming the same object are merged; each interval gets the % of gaze samples landing inside its bounding box while it was visible, a <b>seen</b> flag, and a <b>tracked</b> flag for moving objects (≥40% of gaze on the object).</li>
+<li><b>Re-appearance events</b> — when an object returns after a ≥3 s gap, the report says whether the student re-selected the same object (first look inside its region within the latency window, default 5 s), the look latency, and which object was fixated first when several were on screen.</li>
+<li><b>Summary</b> — a plain-language paragraph of the above, exportable as JSON and CSV.</li>
+</ul>
+</div>
+<div class="card">
+<h2>Practical notes</h2>
+<ul>
+<li>Label consistency drives everything: the prompt asks the model to reuse names, but review the <b>stimulus-timeline cache</b> (downloadable JSON) if scoring looks wrong, fix names/boxes, and re-score with <b>Score using cached timeline</b>.</li>
+<li>Cost scales with frames × providers; 30 frames of a short video is typically a few cents on OpenRouter.</li>
+<li>Re-appearance detection assumes objects actually disappear and reappear; continuous scenes yield no events (correctly).</li>
+</ul>
+</div>
+
+</main>
+<footer class="site">Eye Gaze Study · Apache-2.0 · <a href="https://github.com/mrhunsaker/Eye_gaze_tracking-">source on GitHub</a> · app runs entirely in your browser</footer>
+</body>
+</html>

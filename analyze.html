@@ -377,6 +377,8 @@ function showTimeline(s) {
   renderSessions();
   if (!s || !s.analyzed) {
     $("timelineStatus").textContent = s ? "Not analyzed yet — run analysis first." : "Select an analyzed session.";
+    $("exportGazeBtn").disabled = true;
+    $("exportFixBtn").disabled = true;
     return;
   }
   drawTimeline($("timeline"), s.samples, s.fixations);
@@ -409,10 +411,19 @@ $("exportFixBtn").addEventListener("click", () => {
 });
 
 function renderHeatmap() {
-  const grids = sessions.filter((s) => s.analyzed).map((s) => Heatmap.accumulate(Heatmap.newGrid(), s.samples));
+  const analyzed = sessions.filter((s) => s.analyzed);
+  const grids = analyzed.map((s) =>
+    s.engine === "vlm"
+      ? Heatmap.accumulateZones(Heatmap.newGrid(), s.samples)
+      : Heatmap.accumulate(Heatmap.newGrid(), s.samples)
+  );
   const res = drawHeatmap($("heatmap"), grids);
-  const n = sessions.filter((s) => s.analyzed).length;
+  const n = analyzed.length;
+  const vlmCount = analyzed.filter((s) => s.engine === "vlm").length;
   const lines = [`Sessions aggregated: ${n}`, `Screen coverage: ${fmtPct(res.coverage)} of grid cells ever fixated (${fmtPct(1 - res.coverage)} never fixated).`];
+  if (vlmCount) {
+    lines.push(`Note: ${vlmCount} vision-LLM session(s) contribute zone-level (3×3) density, so per-cell coverage is coarse for them.`);
+  }
   if (res.thirds) {
     const t = res.thirds;
     lines.push(`Horizontal distribution — left: ${fmtPct(t.left)}, center: ${fmtPct(t.centerCol)}, right: ${fmtPct(t.right)}`);

@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FAQ / troubleshooting — Eye Gaze Study</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="site"><h1>Eye Gaze Study</h1><p>Common failures and fixes</p></header>
+<nav class="tabs"><a href="index.html">Home</a><a href="quickstart.html">Quick start</a><a href="recording.html">Recording</a><a href="analysis.html">Analysis</a><a href="fusion.html">Fusion</a><a href="methods.html">Methods</a><a href="data-formats.html">Data formats</a><a href="privacy.html">Privacy</a><a href="faq.html" class=active>FAQ</a><a class="app" href="app/index.html">Launch app ↗</a></nav>
+<main>
+
+<div class="card">
+<h2>Recording</h2>
+<ul>
+<li><b>"Failed: Permission denied" / no webcam prompt</b> — the page must be served from <code>localhost</code> or HTTPS, not opened as a file. Use <code>uv run serve.py</code>. Also check the browser's camera permission for the origin.</li>
+<li><b>Recording won't play elsewhere / duration shows as Infinity</b> — Chrome's MediaRecorder writes WebM without duration metadata. The app fixes this internally when analyzing; for external tools, remux (e.g. <code>ffmpeg -i in.webm -c copy out.webm</code>).</li>
+<li><b>Video didn't play after clicking Record &amp; play</b> — make sure the file is a format the browser supports (MP4/H.264, WebM). Check the mute checkbox if autoplay policy blocks audible playback.</li>
+</ul>
+</div>
+<div class="card">
+<h2>Analysis</h2>
+<ul>
+<li><b>Low "% valid"</b> — the student's face was often undetectable (motion, lighting, off-axis). Improve lighting; raise the stride if the laptop is slow; or switch to the vision-LLM engine.</li>
+<li><b>Gaze clustered in the wrong place</b> — usually a weak or missing calibration. Re-run with the calibration checkbox, or treat results as relative.</li>
+<li><b>Calibration reported "could not be fitted"</b> — fewer than 7 of 9 points had enough tracked samples. Slow the student down (the dots show ~2 s each) or improve lighting.</li>
+<li><b>Vision-LLM analysis is slow</b> — it makes one API call per sampled frame; increase the interval or analyze short clips first.</li>
+</ul>
+</div>
+<div class="card">
+<h2>Fusion</h2>
+<ul>
+<li><b>"Vision model returned no usable frames"</b> — check the key and model name; OpenRouter model IDs are exact (e.g. <code>moonshotai/kimi-vl-a3b-thinking</code>).</li>
+<li><b>Object names inconsistent across frames</b> — edit the stimulus-timeline cache and re-score with "Score using cached timeline".</li>
+<li><b>No re-appearance events</b> — objects must be absent ≥3 s and then return; continuous scenes correctly yield none.</li>
+<li><b>Gaze never lands on any object</b> — verify you loaded a gaze CSV from the same session's stimulus, and prefer the <code>.stimulus.webm</code> capture (its clock is aligned by construction).</li>
+</ul>
+</div>
+<div class="card">
+<h2>Environment</h2>
+<ul>
+<li><b>Why uv?</b> — the only Python here is the optional static server; <code>uv run serve.py</code> runs it in an isolated, dependency-free environment with nothing installed globally. Plain <code>python3 serve.py</code> works identically.</li>
+<li><b>Which browsers?</b> — Chrome and Edge are the tested targets (webcam + WebAssembly + screen capture). Firefox lacks <code>requestVideoFrameCallback</code> in older versions; the app falls back to rAF but frame-accurate capture is best in Chromium.</li>
+</ul>
+</div>
+
+</main>
+<footer class="site">Eye Gaze Study · Apache-2.0 · <a href="https://github.com/mrhunsaker/Eye_gaze_tracking-">source on GitHub</a> · app runs entirely in your browser</footer>
+</body>
+</html>

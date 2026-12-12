@@ -144,7 +144,7 @@ $("gazeFile").addEventListener("change", async () => {
   if (iT < 0 || iX < 0 || iY < 0) return status($("inputStatus"), "CSV must come from the analysis page export (needs tVideoMs, x, y).", "err");
   gazeSamples = lines.slice(1).map((l) => {
     const p = l.split(",");
-    return { t: parseFloat(p[iT]), x: parseFloat(p[iX]), y: parseFloat(p[iY]), face: p[iF] === "1" };
+    return { t: parseFloat(p[iT]), x: parseFloat(p[iX]), y: parseFloat(p[iY]), face: iF < 0 ? true : p[iF] === "1" };
   }).filter((s) => isFinite(s.t) && isFinite(s.x) && isFinite(s.y));
   status($("inputStatus"), `Gaze loaded: ${gazeSamples.length} samples.`, "ok");
 });
@@ -159,6 +159,20 @@ $("timelineFile").addEventListener("change", async () => {
     status($("inputStatus"), "Could not parse cached timeline: " + e.message, "err");
   }
 });
+
+function fixWebmDuration(video) {
+  return new Promise((resolve) => {
+    if (isFinite(video.duration) && video.duration > 0) return resolve();
+    const onSeek = () => {
+      video.removeEventListener("seeked", onSeek);
+      video.currentTime = 0;
+      resolve();
+    };
+    video.addEventListener("seeked", onSeek);
+    video.currentTime = 1e10;
+    setTimeout(() => { video.removeEventListener("seeked", onSeek); resolve(); }, 4000);
+  });
+}
 
 function seek(video, tSec) {
   return new Promise((resolve) => {
@@ -202,6 +216,7 @@ async function analyzeWithLlm() {
     video.muted = true;
     video.playsInline = true;
     await new Promise((r) => video.addEventListener("loadedmetadata", r, { once: true }));
+    await fixWebmDuration(video);
     const n = Math.min(60, Math.max(4, parseInt($("nFrames").value) || 30));
     status($("llmStatus"), "Sampling stimulus frames…");
     const frames = await sampleFrames(video, n);
@@ -221,7 +236,11 @@ async function analyzeWithLlm() {
     }
     cachedFrameAnalyses = frameAnalyses;
     const okCount = frameAnalyses.filter((f) => f.analysis).length;
-    status($("llmStatus"), `Vision model done: ${okCount}/${frames.length} frames analyzed.`, okCount ? "ok" : "err");
+    if (!okCount) {
+      status($("llmStatus"), "Vision model returned no usable frames — check the API key/model, then retry.", "err");
+      return;
+    }
+    status($("llmStatus"), `Vision model done: ${okCount}/${frames.length} frames analyzed.`, "ok");
     scoreAndRender();
   } catch (e) {
     status($("llmStatus"), "Failed: " + e.message, "err");

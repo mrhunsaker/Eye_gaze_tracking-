@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Methods & accuracy — Eye Gaze Study</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="site"><h1>Eye Gaze Study</h1><p>How gaze is estimated, and how far to trust it</p></header>
+<nav class="tabs"><a href="index.html">Home</a><a href="quickstart.html">Quick start</a><a href="recording.html">Recording</a><a href="analysis.html">Analysis</a><a href="fusion.html">Fusion</a><a href="methods.html" class=active>Methods</a><a href="data-formats.html">Data formats</a><a href="privacy.html">Privacy</a><a href="faq.html">FAQ</a><a class="app" href="app/index.html">Launch app ↗</a></nav>
+<main>
+
+<div class="card">
+<h2>Feature extraction</h2>
+<p>Every frame yields a 6-dimensional feature vector from MediaPipe Face Landmarker:</p>
+<ul>
+<li><b>Per-eye iris offsets</b> — iris-center minus eye-corner midpoint, normalized by eye width, for each eye (4 values). Iris landmarks 468/473; eye corners 33/133 and 362/263.</li>
+<li><b>Head pose proxies</b> — yaw and pitch from the nose tip relative to the face midlines, normalized by face size (2 values).</li>
+</ul>
+</div>
+<div class="card">
+<h2>Calibration and mapping</h2>
+<p>Calibration collects feature medians at 9 known screen points. Gaze coordinates are then
+fit as an affine function of the features by least squares (7 coefficients per axis,
+including bias):</p>
+<pre><code>[x, y] = A · [1, exR, eyR, exL, eyL, yaw, pitch]</code></pre>
+<p>Because head pose is an <i>input</i> to the model, moderate head movement is compensated
+rather than treated as noise. The fit reports its mean residual as a fraction of screen
+size — treat ~5% as good, &gt;10% as coarse. With fewer than 7 usable points the app
+refuses to fit and falls back to an approximate iris-offset mapping, flagged as
+uncalibrated.</p>
+</div>
+<div class="card">
+<h2>Fixation detection</h2>
+<p>A velocity-threshold dispersion rule: consecutive samples moving slower than the
+threshold (default 0.12 screen-widths/s) for at least 120 ms form a fixation. This is a
+deliberately simple, tunable rule — tune it per population (lower threshold, longer minimum
+for calm adults; the reverse for children).</p>
+</div>
+<div class="card">
+<h2>Vision-LLM zone engine</h2>
+<p>Sampled frames are classified into attention states (on-screen / away / eyes closed) and
+a 3×3 screen zone by the vision model. Zone centers provide coarse coordinates. Expect it
+to be right about gross attention (looking at screen vs. away) and much less precise about
+which quadrant — use it for attention and gap analysis under heavy head movement, and the
+landmark engine otherwise.</p>
+</div>
+<div class="card">
+<h2>Accuracy expectations and validation</h2>
+<ul>
+<li>Calibrated webcam gaze is typically within a few degrees of visual angle — good for regions of interest (thirds, quadrants, large objects), not for clinical per-degree measures, saccade metrics, or small targets.</li>
+<li>Validate on your population: run a session on a static image with known ROIs and check the heat map against them before trusting stimulus scoring.</li>
+<li>Report valid-sample percentages and calibration residuals alongside results; both are in the UI and session metadata.</li>
+<li>The app is a screening/research aid and makes no diagnostic claims.</li>
+</ul>
+</div>
+
+</main>
+<footer class="site">Eye Gaze Study · Apache-2.0 · <a href="https://github.com/mrhunsaker/Eye_gaze_tracking-">source on GitHub</a> · app runs entirely in your browser</footer>
+</body>
+</html>

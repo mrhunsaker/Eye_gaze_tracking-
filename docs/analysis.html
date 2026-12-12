@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Analysis guide — Eye Gaze Study</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="site"><h1>Eye Gaze Study</h1><p>Two offline engines, plots, heat maps, and visual-field-gap reports</p></header>
+<nav class="tabs"><a href="index.html">Home</a><a href="quickstart.html">Quick start</a><a href="recording.html">Recording</a><a href="analysis.html" class=active>Analysis</a><a href="fusion.html">Fusion</a><a href="methods.html">Methods</a><a href="data-formats.html">Data formats</a><a href="privacy.html">Privacy</a><a href="faq.html">FAQ</a><a class="app" href="app/index.html">Launch app ↗</a></nav>
+<main>
+
+<div class="card">
+<h2>Loading sessions</h2>
+<p>Add one or more <code>.webm</code> recordings and their matching
+<code>.session.json</code> files (matched by file-name prefix). Multiple sessions aggregate
+into the cumulative heat map. Sessions without a recording (JSON only) are ignored by the
+engines but keep the table informative.</p>
+</div>
+<div class="card">
+<h2>Engine: Landmarks (MediaPipe)</h2>
+<ul>
+<li>Runs MediaPipe Face Landmarker (478 landmarks, irises included) over every frame (stride 1 = maximum sensitivity; raise the stride on slower laptops).</li>
+<li>Per frame it extracts per-eye iris offsets relative to the eye corners plus head yaw/pitch, and maps them to screen coordinates through the session calibration.</li>
+<li>Detection dropouts up to <b>500 ms</b> are linearly interpolated, so brief losses while the student moves do not break the session; longer gaps are treated as missing data.</li>
+<li>Uncalibrated sessions fall back to an approximate mapping and are flagged everywhere.</li>
+</ul>
+</div>
+<div class="card">
+<h2>Engine: Vision LLM (head-robust)</h2>
+<ul>
+<li>Samples the webcam recording at a configurable interval (default 500 ms, capped at 300 frames), downscales frames to 384 px, and asks the selected provider (OpenRouter/Kimi by default) to classify each frame: eyes closed? looking at screen? which of 9 screen zones, or away?</li>
+<li>Zone centers become gaze coordinates, so the same plots, fixations, heat map, and CSV pipeline apply.</li>
+<li>No calibration is used; results are deliberately coarse (9 zones) but robust to large head movement.</li>
+</ul>
+<div class="warn">This engine sends downscaled webcam frames (which include the student's face) to the LLM provider. Use it only where that is acceptable under your consent/IRB arrangements; the landmark engine is fully offline. See <a href="privacy.html">Privacy</a>.</div>
+</div>
+<div class="card">
+<h2>Reading the outputs</h2>
+<ul>
+<li><b>Gaze-over-time plot</b> — blue: horizontal gaze (x), orange: vertical (y), both normalized 0–1 over the presentation area. Green dots are fixations (size ∝ duration).</li>
+<li><b>Fixations</b> — samples moving slower than the speed threshold (default 0.12 screen-widths/s) sustained ≥120 ms. Lower the threshold for more, shorter fixations.</li>
+<li><b>Cumulative heat map</b> — all analyzed sessions overlaid; vision-LLM sessions contribute zone-level (3×3) density. Export as PNG.</li>
+<li><b>Visual-field-gap report</b> — coverage of the screen grid, horizontal/vertical distributions across thirds, and any third receiving &lt;2% of gaze is listed as a possible gap.</li>
+<li><b>Exports</b> — gaze CSV (both recording-time and stimulus-time columns) and fixation CSV, ready for the fusion page or external analysis.</li>
+</ul>
+</div>
+
+</main>
+<footer class="site">Eye Gaze Study · Apache-2.0 · <a href="https://github.com/mrhunsaker/Eye_gaze_tracking-">source on GitHub</a> · app runs entirely in your browser</footer>
+</body>
+</html>
