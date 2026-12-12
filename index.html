@@ -231,43 +231,54 @@ async function runCalibration() {
   calibrating = true;
   currentCalPoint = -1;
   calSamples = [];
-  startLiveFeatureScan();
-  stimVideo.style.visibility = "hidden";
-  const points = G.CALIBRATION_POINTS;
-  for (let i = 0; i < points.length; i++) {
-    if (sessionCancelled) { calDot.style.display = "none"; calibrating = false; liveScanActive = false; return null; }
-    currentCalPoint = i;
-    const [x, y] = points[i];
-    calDot.style.left = (x * 100) + "%";
-    calDot.style.top = (y * 100) + "%";
-    calDot.style.display = "block";
-    status($("sessionStatus"), `Calibration point ${i + 1} of ${points.length} — look at the dot`);
-    await sleep(2100);
-  }
-  calDot.style.display = "none";
-  currentCalPoint = -1;
-  calibrating = false;
-  liveScanActive = false;
+  try {
+    try {
+      if (stage.requestFullscreen) await stage.requestFullscreen();
+      else if (stage.webkitRequestFullscreen) await stage.webkitRequestFullscreen();
+    } catch (e) {
+      status($("sessionStatus"), "Fullscreen unavailable — calibrating windowed.", "warn");
+    }
+    $("camPip").style.display = "none";
+    startLiveFeatureScan();
+    stimVideo.style.visibility = "hidden";
+    const points = G.CALIBRATION_POINTS;
+    for (let i = 0; i < points.length; i++) {
+      if (sessionCancelled) return null;
+      currentCalPoint = i;
+      const [x, y] = points[i];
+      calDot.style.left = (x * 100) + "%";
+      calDot.style.top = (y * 100) + "%";
+      calDot.style.display = "block";
+      status($("sessionStatus"), `Calibration point ${i + 1} of ${points.length} — look at the dot`);
+      await sleep(2100);
+    }
 
-  const byPoint = points.map((p, i) => {
-    const rows = calSamples.filter((s) => s.point === i);
-    const pick = (k) => G.median(rows.map((r) => r[k]));
-    return rows.length >= 5
-      ? { x: p[0], y: p[1], exR: pick("exR"), eyR: pick("eyR"), exL: pick("exL"), eyL: pick("eyL"), yaw: pick("yaw"), pitch: pick("pitch"), n: rows.length }
-      : null;
-  });
-  const good = byPoint.filter(Boolean);
-  if (good.length < 7) {
-    status($("sessionStatus"), `Calibration weak (only ${good.length}/9 points tracked). Continuing uncalibrated — gaze will be approximate.`, "warn");
-    return null;
+    const byPoint = points.map((p, i) => {
+      const rows = calSamples.filter((s) => s.point === i);
+      const pick = (k) => G.median(rows.map((r) => r[k]));
+      return rows.length >= 5
+        ? { x: p[0], y: p[1], exR: pick("exR"), eyR: pick("eyR"), exL: pick("exL"), eyL: pick("eyL"), yaw: pick("yaw"), pitch: pick("pitch"), n: rows.length }
+        : null;
+    });
+    const good = byPoint.filter(Boolean);
+    if (good.length < 7) {
+      status($("sessionStatus"), `Calibration weak (only ${good.length}/9 points tracked). Continuing uncalibrated — gaze will be approximate.`, "warn");
+      return null;
+    }
+    const fit = G.fitAffine(good);
+    if (!fit) {
+      status($("sessionStatus"), "Calibration could not be fitted. Continuing uncalibrated.", "warn");
+      return null;
+    }
+    return { method: "affine", points: good, meanResidual: fit.residual };
+  } finally {
+    calDot.style.display = "none";
+    currentCalPoint = -1;
+    calibrating = false;
+    liveScanActive = false;
+    exitFullscreenIfAny();
+    $("camPip").style.display = "";
   }
-  const fit = G.fitAffine(good);
-  if (!fit) {
-    status($("sessionStatus"), "Calibration could not be fitted. Continuing uncalibrated.", "warn");
-    return null;
-  }
-  status($("sessionStatus"), `Calibration fitted (mean error ${(fit.residual * 100).toFixed(1)}% of screen).`, "ok");
-  return { method: "affine", points: good, meanResidual: fit.residual };
 }
 
 function startRecording() {
