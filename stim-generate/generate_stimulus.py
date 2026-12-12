@@ -14,19 +14,23 @@ WIDTH, HEIGHT = 1920, 1080
 FPS = 60
 DURATION_S = 60
 TOTAL_FRAMES = FPS * DURATION_S
-SAMPLE_INTERVAL_S = 0.5
+SAMPLE_INTERVAL_S = 0.25
 
 OUT_MP4 = "visual_field_5circles_60s.mp4"
-OUT_JSON = "visual_field_5circles_60s_0p5s.json"
+OUT_JSON = "visual_field_5circles_60s_0p25s.json"
 OUT_CSV = "visual_field_5circles_60s_frames.csv"
+
+# Circle radius in px; also written to the JSON so the fusion page can derive
+# exact object bounding boxes without asking the user.
+RADIUS_PX = 22
 
 # 5 circles in requested order: red, orange, yellow, green, blue
 CIRCLES = [
-    ("red",    (255, 65, 65),    22, 0.0 * math.pi, "perimeter_cw"),
-    ("orange", (255, 145, 35),   22, 0.4 * math.pi, "corners_and_edges"),
-    ("yellow", (250, 220, 50),   22, 0.8 * math.pi, "extremes_sweep"),
-    ("green",  (55, 225, 105),   22, 1.2 * math.pi, "perimeter_ccw"),
-    ("blue",   (70, 150, 255),   22, 1.6 * math.pi, "lissajous_borders"),
+    ("red",    (255, 65, 65),    RADIUS_PX, 0.0 * math.pi, "perimeter_cw"),
+    ("orange", (255, 145, 35),   RADIUS_PX, 0.4 * math.pi, "corners_and_edges"),
+    ("yellow", (250, 220, 50),   RADIUS_PX, 0.8 * math.pi, "extremes_sweep"),
+    ("green",  (55, 225, 105),   RADIUS_PX, 1.2 * math.pi, "perimeter_ccw"),
+    ("blue",   (70, 150, 255),   RADIUS_PX, 1.6 * math.pi, "lissajous_borders"),
 ]
 
 # Keep margins small so circles reach far-left, far-right, top, bottom, and corners
@@ -146,17 +150,17 @@ ffmpeg_cmd = [
 
 proc = subprocess.Popen(ffmpeg_cmd, stdin=subprocess.PIPE)
 
-# Build exact 0.5s sample timestamps: 0.0, 0.5, 1.0, ..., 60.0
-num_half_sec_steps = int(round(DURATION_S / SAMPLE_INTERVAL_S))
-half_sec_samples = []
-for step in range(num_half_sec_steps + 1):
+# Build exact sample timestamps: 0.0, 0.25, 0.5, ..., 60.0
+num_sample_steps = int(round(DURATION_S / SAMPLE_INTERVAL_S))
+samples = []
+for step in range(num_sample_steps + 1):
     t_sample = round(step * SAMPLE_INTERVAL_S, 3)
     frame_sample = min(TOTAL_FRAMES - 1, int(round(t_sample * FPS)))
     circles_map = {}
     for idx, (name, _, _, phase, mode) in enumerate(CIRCLES):
         sx, sy = circle_position(idx, mode, phase, t_sample)
         circles_map[name] = {"x": round(sx, 2), "y": round(sy, 2)}
-    half_sec_samples.append({
+    samples.append({
         "time_s": t_sample,
         "frame": frame_sample,
         "circles": circles_map,
@@ -205,7 +209,8 @@ json_payload = {
     "duration_s": DURATION_S,
     "sample_interval_s": SAMPLE_INTERVAL_S,
     "circle_colors": [c[0] for c in CIRCLES],
-    "samples": half_sec_samples,
+    "circle_radius_px": RADIUS_PX,
+    "samples": samples,
 }
 
 with open(OUT_JSON, "w", encoding="utf-8") as f_json:
@@ -220,7 +225,7 @@ under_visited = [
 ]
 
 print(f"Wrote video: {OUT_MP4}")
-print(f"Wrote 0.5s JSON: {OUT_JSON} ({len(half_sec_samples)} time points from 0.0s to {DURATION_S}.0s)")
+print(f"Wrote JSON: {OUT_JSON} ({len(samples)} time points at {SAMPLE_INTERVAL_S}s from 0.0s to {DURATION_S}.0s)")
 print(f"Wrote frame CSV: {OUT_CSV}")
 print(f"Minimum distinct circles visiting any {GRID_COLS}x{GRID_ROWS} cell: {min_visits}")
 if under_visited:

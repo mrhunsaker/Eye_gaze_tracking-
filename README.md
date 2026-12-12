@@ -35,11 +35,16 @@ beyond a static file host.
 - **Gaze analytics** — gaze-over-time plot with fixation detection, per-session stats,
   cumulative heat map across sessions, and a visual-field-gap report (screen regions
   receiving <2% of gaze).
-- **Stimulus fusion via vision LLM** — on-screen objects and bounding boxes are labeled at
-  sampled timestamps (Kimi via OpenRouter by default; ChatGPT, Claude, or Gemini keys also
-  work) and intersected with the gaze timeline: % gaze per object, tracking of moving
-  objects, and re-appearance events (did the student re-select the same object out of a set
-  after a break, with look latency and first-look target).
+- **Stimulus fusion, two ways**
+  - *Ground truth (recommended)* — stimuli built with the included
+    [`stim-generate/`](stim-generate/) generator ship a JSON log of every object's exact
+    screen position at 0.25 s bins. Fusion is deterministic: gaze samples are interpolated
+    against those positions — no API key, no screen capture, exact moving-object tracking.
+  - *Vision LLM (arbitrary videos)* — on-screen objects and bounding boxes are labeled at
+    sampled timestamps (Kimi via OpenRouter by default; ChatGPT, Claude, or Gemini keys also
+    work) and intersected with the gaze timeline: % gaze per object, tracking of moving
+    objects, and re-appearance events (did the student re-select the same object out of a set
+    after a break, with look latency and first-look target).
 - **Privacy-first** — webcam video and all gaze processing never leave the laptop; only
   downscaled stimulus frames go to the LLM provider, and only when you run fusion with your
   own API key.
@@ -75,14 +80,41 @@ docs at the site root.
 
 ### Typical session
 
-1. **Record** — enter a label, choose the stimulus video, enable the webcam, click
-   **Record & play video**. Calibrate first only if you want screen-accurate coordinates.
-2. **Save** — download the webcam `.webm`, the `.session.json`, and (if enabled) the
+1. **Generate the stimulus** (optional but recommended) — `stim-generate/` builds the
+   5-circle visual-field video **and** its ground-truth JSON log of object positions
+   (0.25 s bins). See [Stimulus generation](#stimulus-generation).
+2. **Record** — enter a label, choose the stimulus video, enable the webcam, click
+   **Record & play video** (the stimulus goes fullscreen automatically). Calibrate first
+   only if you want screen-accurate coordinates; calibration also runs fullscreen and
+   returns to the page afterward.
+3. **Save** — download the webcam `.webm`, the `.session.json`, and (if enabled) the
    captured `.stimulus.webm`.
-3. **Analyze** — load the files, pick an engine, run. Export gaze/fixation CSVs and the
+4. **Analyze** — load the files, pick an engine, run. Export gaze/fixation CSVs and the
    heat map.
-4. **Fuse** — load the stimulus video and a gaze CSV, pick a provider, paste an API key,
-   run. Cache the stimulus timeline to re-score later without API calls.
+5. **Fuse** — load a gaze CSV, then either:
+   - **Ground truth:** load the `stim-generate` JSON and click **Score with ground truth**
+     — no API key needed; or
+   - **Vision LLM:** load the stimulus video, pick a provider, paste an API key, run.
+     Cache the stimulus timeline to re-score later without API calls.
+
+## Stimulus generation
+
+[`stim-generate/`](stim-generate/) contains a pygame + ffmpeg generator that renders the
+controlled **5-circle visual-field stimulus** (`visual_field_5circles_60s.mp4`, 1920×1080,
+60 fps, 60 s): five colored circles sweeping the far edges, corners, and full screen to
+probe the entire visual field. Alongside the video it writes:
+
+- `visual_field_5circles_60s_0p25s.json` — **ground truth**: every circle's exact pixel
+  position every **0.25 s** (plus `circle_radius_px`), used directly by the fusion page;
+- `visual_field_5circles_60s_frames.csv` — per-frame coordinates for all five circles.
+
+```bash
+uv run --with pygame python stim-generate/generate_stimulus.py   # needs ffmpeg on PATH
+```
+
+Because object positions are known exactly from the JSON, you never need to record the
+screen during a session: fusion binds gaze to the generator's coordinates, and the screen
+capture option can stay off.
 
 ## Documentation
 
@@ -94,7 +126,7 @@ Full documentation publishes to GitHub Pages:
 | [Quick start](https://mrhunsaker.github.io/Eye_gaze_tracking-/quickstart.html) | Setup, uv, first session in 5 minutes |
 | [Recording guide](https://mrhunsaker.github.io/Eye_gaze_tracking-/recording.html) | Calibration, synchronized capture, screen capture |
 | [Analysis guide](https://mrhunsaker.github.io/Eye_gaze_tracking-/analysis.html) | Both engines, sensitivity controls, heat maps, gap report |
-| [Fusion guide](https://mrhunsaker.github.io/Eye_gaze_tracking-/fusion.html) | Vision LLM setup, stimulus scoring, re-appearance events |
+| [Fusion guide](https://mrhunsaker.github.io/Eye_gaze_tracking-/fusion.html) | Ground-truth JSON scoring, vision-LLM setup, re-appearance events |
 | [Methods & accuracy](https://mrhunsaker.github.io/Eye_gaze_tracking-/methods.html) | How gaze estimation works, and how far to trust it |
 | [Data formats](https://mrhunsaker.github.io/Eye_gaze_tracking-/data-formats.html) | Every file schema the app reads and writes |
 | [Privacy & security](https://mrhunsaker.github.io/Eye_gaze_tracking-/privacy.html) | Data flow, key storage, reporting |
@@ -105,12 +137,14 @@ The same documents live in [`docs/`](docs/) in this repository.
 ## Project structure
 
 ```
-index.html          Session recorder (calibration → synchronized record & play)
-analyze.html        Offline gaze analysis (landmarks + vision-LLM engines)
-fusion.html         Stimulus fusion and behavior scoring (vision LLM)
-js/gaze.js          Face Landmarker loading, gaze features, calibration fit, scan loop, fixations
-js/plots.js         Timeline plot, heat map + zone accumulation, gap analysis
-js/llm.js           Provider adapters (OpenRouter/OpenAI/Anthropic/Gemini), prompts, fusion scoring
+app/
+  index.html        Session recorder (calibration → fullscreen synchronized record & play)
+  analyze.html      Offline gaze analysis (landmarks + vision-LLM engines)
+  fusion.html       Stimulus fusion (ground-truth JSON or vision LLM) and behavior scoring
+  js/gaze.js        Face Landmarker loading, gaze features, calibration fit, scan loop, fixations
+  js/plots.js       Timeline plot, heat map + zone accumulation, gap analysis
+  js/llm.js         Provider adapters (OpenRouter/OpenAI/Anthropic/Gemini), prompts, ground-truth + LLM fusion scoring
+stim-generate/      Stimulus generator: 5-circle video + 0.25 s ground-truth JSON
 serve.py            Zero-dependency static server; run with `uv run serve.py`
 docs/               Documentation site (published to GitHub Pages)
 .github/workflows/  Pages deploy workflow
@@ -121,8 +155,8 @@ docs/               Documentation site (published to GitHub Pages)
 - Webcam video, gaze features, and all analysis stay on the laptop. Nothing is uploaded.
 - API keys come from a local `.env` file (gitignored, read only by `uv run serve.py`) or
   are pasted into the page; either way they are held in the browser only.
-- Fusion sends **only downscaled stimulus frames** — never webcam footage — to the chosen
-  provider.
+- Ground-truth fusion (stim-generate JSON) sends nothing anywhere. Vision-LLM fusion sends
+  **only downscaled stimulus frames** — never webcam footage — to the chosen provider.
 - See [SECURITY.md](SECURITY.md) for reporting vulnerabilities and
   [the privacy docs](https://mrhunsaker.github.io/Eye_gaze_tracking-/privacy.html) for the
   full data-flow description.
