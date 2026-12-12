@@ -15,6 +15,9 @@
 <h2>Recording</h2>
 <ul>
 <li><b>"Failed: Permission denied" / no webcam prompt</b> — the page must be served from <code>localhost</code> or HTTPS, not opened as a file. Use <code>uv run serve.py</code>. Also check the browser's camera permission for the origin.</li>
+<li><b>"No webcam was found by the browser (NotFoundError)" / "The object can not be found here"</b> — the browser cannot see any camera at all (not a permission issue). Check: the camera is not disabled (hardware switch or Fn-key lock); no other app (Zoom, Teams, Cheese) is holding it; on Linux it appears as <code>/dev/video0</code> (<code>ls /dev/video*</code>); Flatpak/Snap browsers need camera permission granted via the system settings (e.g. Flatseal).</li>
+<li><b>"Camera permission was denied (NotAllowedError)"</b> — allow camera access for this origin via the address-bar icon or the browser's site settings, then retry.</li>
+<li><b>"The webcam exists but could not be started (NotReadableError)"</b> — another application is using the camera; close it and retry.</li>
 <li><b>Recording won't play elsewhere / duration shows as Infinity</b> — Chrome's MediaRecorder writes WebM without duration metadata. The app fixes this internally when analyzing; for external tools, remux (e.g. <code>ffmpeg -i in.webm -c copy out.webm</code>).</li>
 <li><b>Video didn't play after clicking Record &amp; play</b> — make sure the file is a format the browser supports (MP4/H.264, WebM). Check the mute checkbox if autoplay policy blocks audible playback.</li>
 </ul>

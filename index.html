@@ -100,10 +100,36 @@ let screenStartPerf = 0;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+function describeCameraError(e) {
+  const name = e && e.name ? e.name : "";
+  const msg = e && e.message ? e.message : String(e);
+  if (name === "NotFoundError" || name === "DevicesNotFoundError" || /object can not be found/i.test(msg)) {
+    return "No webcam was found by the browser (" + (name || "NotFoundError") + "). Check: a camera is connected and not disabled (some laptops have a hardware switch or Fn-key lock); no other app (Zoom, Teams, Cheese, browser tab) is using it; on Linux the camera shows up as /dev/video0 (run: ls /dev/video*); if this browser is a Flatpak/Snap install, grant it camera permission in the system app-settings (e.g. Flatseal).";
+  }
+  if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+    return "Camera permission was denied (" + name + "). Allow camera access for this site — click the icon in the address bar or check the browser's site settings — then click Enable webcam again.";
+  }
+  if (name === "NotReadableError" || name === "TrackStartError") {
+    return "The webcam exists but could not be started (" + name + ") — another application is probably using it. Close other camera apps and retry.";
+  }
+  if (name === "OverconstrainedError") {
+    return "The camera does not support the requested settings (" + msg + "). Try a different browser or update it.";
+  }
+  if (name === "SecurityError" || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    return "Camera access is blocked because this page is not in a secure context. Serve the app with: uv run serve.py  (then open http://127.0.0.1:8000) — or host it on HTTPS (GitHub Pages works).";
+  }
+  return "Failed: " + (name ? name + ": " : "") + msg;
+}
+
 $("startCamBtn").addEventListener("click", async () => {
   try {
     status($("setupStatus"), "Loading face landmark model…");
     if (!landmarker) landmarker = await G.createLandmarker();
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      const err = new Error("not a secure context");
+      err.name = "SecurityError";
+      throw err;
+    }
     status($("setupStatus"), "Requesting webcam…");
     camStream = await navigator.mediaDevices.getUserMedia({
       video: { width: { ideal: 640 }, height: { ideal: 480 } },
@@ -114,7 +140,7 @@ $("startCamBtn").addEventListener("click", async () => {
     status($("setupStatus"), "Webcam ready.", "ok");
     if ($("videoFile").files.length) $("startSessionBtn").disabled = false;
   } catch (e) {
-    status($("setupStatus"), "Failed: " + e.message, "err");
+    status($("setupStatus"), describeCameraError(e), "err");
   }
 });
 
